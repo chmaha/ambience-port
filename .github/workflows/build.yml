@@ -61,7 +61,7 @@ jobs:
           name: Ambience-${{ matrix.platform }}
           path: |
             dist/*.zip
-            dist/Ambience.jsfx
+            ${{ matrix.platform == 'Linux' && 'dist/Ambience.jsfx' || '' }}
           if-no-files-found: error
 
   release:
