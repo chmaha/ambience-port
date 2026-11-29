@@ -1,6 +1,6 @@
 desc: Ambience (Smartelectronix port) by chmaha
 author: chmaha
-version: 0.1
+version: 1.0
 about:
   # Ambience
   An unofficial preservation port of Magnus Jonsson's Ambience reverb (Smartelectronix, 2003),

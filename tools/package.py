@@ -4,7 +4,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ap = argparse.ArgumentParser()
 ap.add_argument("platform", choices=["Linux", "Windows", "macOS"])
 ap.add_argument("bin", help="folder holding ambience.vst3 and ambience.clap")
-ap.add_argument("--version", default="0.1.0")
+ap.add_argument("--version", default="1.0")
 ap.add_argument("--out", default=os.path.join(ROOT, "dist"))
 args = ap.parse_args()
 
