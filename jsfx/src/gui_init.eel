@@ -1,0 +1,490 @@
+// GUI
+
+G_MEM = 12000000;
+TTO = G_MEM; TTN = G_MEM + 4; TTW = G_MEM + 8; TTY0 = G_MEM + 12; TTY1 = G_MEM + 16;
+TTE = G_MEM + 32; TTX = TTE + 16384; TTD = TTX + 2048; TTC = TTD + 2048;
+GKX = TTC + 4096; GKY = GKX + 64; GKR = GKY + 64; GKC = GKR + 64; GKL = GKC + 64;
+GPA = GKL + 64; GFL = GPA + 2048; GCV = GFL + 2048; GCS = GCV + 1024; GVC = GCS + 128;
+GPS = GVC + 128; GPO = GPS + 2048; GPL = GPO + 2048;
+TTK = 0;
+function ttedge(a, b, c, d) ( TTE[TTK] = a; TTE[TTK + 1] = b; TTE[TTK + 2] = c; TTE[TTK + 3] = d; TTK += 4; );
+
+@@TITLE_DATA@@
+gtitle_data();
+
+function gsx(x) ( G_OX + x * G_SC; );
+function gsy(y) ( y * G_SC; );
+function gclamp(x, a, b) ( min(b, max(a, x)); );
+
+function grspan(qx0, qy0, qx1, qy1, qrad, yc) local(dy, ins) (
+  dy = yc < qy0 + qrad ? qy0 + qrad - yc : yc > qy1 - qrad ? yc - (qy1 - qrad) : 0;
+  G_RC = max(0, min(1, qrad - dy + 0.5));
+  dy = min(qrad, dy);
+  ins = qrad - sqrt(max(0, qrad * qrad - dy * dy));
+  G_RL = qx0 + ins; G_RR = qx1 - ins;
+);
+
+function gspan(lx, rx, j, a) local(lc, rc) (
+  lc = ceil(lx); rc = floor(rx);
+  rc >= lc ? (
+    gfx_a = a; rc > lc ? gfx_rect(lc, j, rc - lc, 1);
+    lc - lx > 0 ? ( gfx_a = a * (lc - lx); gfx_rect(lc - 1, j, 1, 1); );
+    rx - rc > 0 ? ( gfx_a = a * (rx - rc); gfx_rect(rc, j, 1, 1); );
+  ) : rx > lx ? ( gfx_a = a * (rx - lx); gfx_rect(floor(lx), j, 1, 1); );
+);
+
+function gfrr(qx0, qy0, qx1, qy1, qrad, cr, cg, cb, a0) local(j) (
+  qx0 = floor(qx0 + 0.5); qy0 = floor(qy0 + 0.5); qx1 = floor(qx1 + 0.5); qy1 = floor(qy1 + 0.5);
+  qrad = max(0, min(qrad, min(qy1 - qy0, qx1 - qx0) * 0.5));
+  gfx_set(cr, cg, cb, a0);
+  j = qy0;
+  loop(qy1 - qy0,
+    grspan(qx0, qy0, qx1, qy1, qrad, j + 0.5);
+    G_RC > 0 ? gspan(G_RL, G_RR, j, a0 * G_RC);
+    j += 1;
+  );
+  gfx_a = 1;
+);
+
+function gbord(qx0, qy0, qx1, qy1, qrad, t, cr, cg, cb, a0) local(j, bl0, orr, oc, il, ir, ic) (
+  qx0 = floor(qx0 + 0.5); qy0 = floor(qy0 + 0.5); qx1 = floor(qx1 + 0.5); qy1 = floor(qy1 + 0.5);
+  qrad = max(0, min(qrad, min(qy1 - qy0, qx1 - qx0) * 0.5));
+  gfx_set(cr, cg, cb, a0);
+  j = qy0;
+  loop(qy1 - qy0,
+    grspan(qx0, qy0, qx1, qy1, qrad, j + 0.5); bl0 = G_RL; orr = G_RR; oc = G_RC;
+    (j + 0.5 > qy0 + t && j + 0.5 < qy1 - t) ? (
+      grspan(qx0 + t, qy0 + t, qx1 - t, qy1 - t, max(0, qrad - t), j + 0.5); il = G_RL; ir = G_RR; ic = G_RC;
+    ) : ( ic = 0; );
+    oc > 0 ? (
+      ic <= 0 ? gspan(bl0, orr, j, a0 * oc) : (
+        gspan(bl0, il, j, a0 * oc);
+        gspan(ir, orr, j, a0 * oc);
+        oc - ic > 0.004 ? gspan(il, ir, j, a0 * (oc - ic));
+      );
+    );
+    j += 1;
+  );
+  gfx_a = 1;
+);
+
+function gtext(x, y, s, fnt, r, g, b, a, ctr) local(tw, th) (
+  gfx_setfont(fnt);
+  gfx_set(r, g, b, a);
+  gfx_measurestr(s, tw, th);
+  gfx_x = ctr === 1 ? gsx(x) - tw * 0.5 : ctr === 2 ? gsx(x) - tw : gsx(x);
+  gfx_y = gsy(y) - th * 0.5;
+  gfx_drawstr(s);
+);
+
+function gann(cx, cy, ri, ro, aa, ab, cr, cg, cb, al) local(py, px, dy, dx, hwo, hwi, d, cv, th, ca, x0, x1, x2, x3) (
+  py = floor(cy - ro - 1);
+  loop(ceil(2 * ro + 3),
+    dy = py + 0.5 - cy;
+    hwo = sqrt(max(0, (ro + 0.5) * (ro + 0.5) - dy * dy));
+    hwo > 0 ? (
+      hwi = ri > 0.5 ? sqrt(max(0, (ri - 0.5) * (ri - 0.5) - dy * dy)) : 0;
+      x0 = floor(cx - hwo); x1 = ceil(cx - hwi); x2 = floor(cx + hwi); x3 = ceil(cx + hwo);
+      hwi <= 0 ? x1 = x3 + 1;
+      px = x0;
+      while (px <= x3) (
+        dx = px + 0.5 - cx;
+        d = sqrt(dx * dx + dy * dy);
+        cv = min(1, min(ro - d + 0.5, d - ri + 0.5));
+        cv > 0 ? (
+          th = atan2(dx, -dy);
+          ca = min(1, min((th - aa) * d + 0.5, (ab - th) * d + 0.5));
+          ca > 0 ? (
+            gfx_set(cr, cg, cb, al * cv * ca);
+            gfx_rect(px, py, 1, 1);
+          );
+        );
+        px += 1;
+        (px > x1 && px < x2) ? px = x2;
+      );
+    );
+    py += 1;
+  );
+  gfx_a = 1;
+);
+
+function gbar(x0, y0, x1, y1, w) local(dx, dy, ll, hw, bx0, by0, bx1, by1, px, py, qx, qy, t, ex, ey, d, cv, cr, cg, cb, ca) (
+  cr = gfx_r; cg = gfx_g; cb = gfx_b; ca = gfx_a;
+  dx = x1 - x0; dy = y1 - y0; ll = max(0.000001, dx * dx + dy * dy);
+  hw = w * 0.5;
+  bx0 = floor(min(x0, x1) - hw - 1); bx1 = ceil(max(x0, x1) + hw + 1);
+  by0 = floor(min(y0, y1) - hw - 1); by1 = ceil(max(y0, y1) + hw + 1);
+  py = by0;
+  while (py <= by1) (
+    px = bx0;
+    while (px <= bx1) (
+      qx = px + 0.5; qy = py + 0.5;
+      t = max(0, min(1, ((qx - x0) * dx + (qy - y0) * dy) / ll));
+      ex = qx - (x0 + t * dx); ey = qy - (y0 + t * dy);
+      d = sqrt(ex * ex + ey * ey);
+      cv = min(1, hw - d + 0.5);
+      cv > 0 ? ( gfx_set(cr, cg, cb, ca * cv); gfx_rect(px, py, 1, 1); );
+      px += 1;
+    );
+    py += 1;
+  );
+  gfx_set(cr, cg, cb, ca);
+);
+
+function gtitle(sid, x, y, cap, r, g, b) local(s, x0, yb, bx, w, py, py1, k, ye, e, n, i, j, t, td, wd, wp, xa, a, bb, ia, ib, c, y0, y1)
+(
+  s = cap * G_SC / TTCAP;
+  x0 = gsx(x); yb = gsy(y);
+  bx = floor(x0); w = ceil(TTW[sid] * s) + 3;
+  py = floor(yb - TTY1[sid] * s) - 1; py1 = ceil(yb - TTY0[sid] * s) + 1;
+  memset(TTC, 0, w + 2);
+  while (py <= py1) (
+    k = 0;
+    loop(8,
+      ye = (yb - (py + (k + 0.5) / 8)) / s;
+      n = 0; e = TTE + 4 * TTO[sid];
+      loop(TTN[sid],
+        y0 = e[1]; y1 = e[3];
+        (y0 <= ye) !== (y1 <= ye) ? (
+          t = x0 + (e[0] + (ye - y0) * (e[2] - e[0]) / (y1 - y0)) * s - bx;
+          td = y1 > y0 ? 1 : -1;
+          i = n;
+          while (i > 0 && TTX[i - 1] > t) ( TTX[i] = TTX[i - 1]; TTD[i] = TTD[i - 1]; i -= 1; );
+          TTX[i] = t; TTD[i] = td; n += 1;
+        );
+        e += 4;
+      );
+      wd = 0; j = 0;
+      loop(n,
+        wp = wd; wd += TTD[j];
+        (wp === 0 && wd !== 0) ? xa = TTX[j];
+        (wp !== 0 && wd === 0) ? (
+          a = max(0, xa); bb = min(w, TTX[j]);
+          bb > a ? (
+            ia = floor(a); ib = floor(bb);
+            ia === ib ? TTC[ia] += (bb - a) * 0.125 : (
+              TTC[ia] += (ia + 1 - a) * 0.125;
+              i = ia + 1; loop(ib - ia - 1, TTC[i] += 0.125; i += 1;);
+              TTC[ib] += (bb - ib) * 0.125;
+            );
+          );
+        );
+        j += 1;
+      );
+      k += 1;
+    );
+    i = 0;
+    loop(w + 1,
+      c = TTC[i];
+      c > 0.004 ? ( gfx_set(r, g, b, min(1, c)); gfx_rect(bx + i, py, 1, 1); );
+      TTC[i] = 0;
+      i += 1;
+    );
+    py += 1;
+  );
+);
+function gtitle_w(sid, cap) ( TTW[sid] * cap / TTCAP; );
+
+// Themes
+
+function gtheme(t) (
+  t === 1 ? (
+    G_BG0R = 0.165; G_BG0G = 0.078; G_BG0B = 0.063; G_BG1R = 0.071; G_BG1G = 0.067; G_BG1B = 0.063;
+    G_PNR = 0.141; G_PNG = 0.137; G_PNB = 0.141; G_PER = 0.5; G_PEG = 0.45; G_PEB = 0.45;
+    G_BXR = 0.118; G_BXG = 0.051; G_BXB = 0.043; G_ACR = 0.984; G_ACG = 0.302; G_ACB = 0.267;
+    G_A2R = 1; G_A2G = 0.56; G_A2B = 0.52; G_T1R = 0.902; G_T1G = 0.871; G_T1B = 0.871;
+    G_T2R = 0.812; G_T2G = 0.757; G_T2B = 0.757; G_T3R = 0.561; G_T3G = 0.522; G_T3B = 0.518;
+    G_KRR = 0.078; G_KRG = 0.031; G_KRB = 0.031; G_KBR = 0.29; G_KBG = 0.231; G_KBB = 0.22;
+    G_KHR = 0.36; G_KHG = 0.29; G_KHB = 0.28; G_KCR = 0.17; G_KCG = 0.13; G_KCB = 0.125;
+    G_TIR = 0.95; G_TIG = 0.92; G_TIB = 0.92; G_SUR = 0.984; G_SUG = 0.302; G_SUB = 0.267;
+    G_DKR = 0.12; G_DKG = 0.03; G_DKB = 0.03; G_HVR = 0.25; G_HVG = 0.16; G_HVB = 0.15;
+  ) : t === 2 ? (
+    G_BG0R = 0.169; G_BG0G = 0.165; G_BG0B = 0.18; G_BG1R = 0.063; G_BG1G = 0.063; G_BG1B = 0.078;
+    G_PNR = 0.094; G_PNG = 0.09; G_PNB = 0.11; G_PER = 0.45; G_PEG = 0.43; G_PEB = 0.5;
+    G_BXR = 0.075; G_BXG = 0.067; G_BXB = 0.09; G_ACR = 0.624; G_ACG = 0.478; G_ACB = 0.976;
+    G_A2R = 0.79; G_A2G = 0.71; G_A2B = 1; G_T1R = 0.91; G_T1G = 0.906; G_T1B = 0.918;
+    G_T2R = 0.78; G_T2G = 0.776; G_T2B = 0.784; G_T3R = 0.522; G_T3G = 0.518; G_T3B = 0.537;
+    G_KRR = 0.063; G_KRG = 0.063; G_KRB = 0.078; G_KBR = 0.2; G_KBG = 0.2; G_KBB = 0.2;
+    G_KHR = 0.26; G_KHG = 0.26; G_KHB = 0.27; G_KCR = 0.14; G_KCG = 0.14; G_KCB = 0.15;
+    G_TIR = 0.91; G_TIG = 0.906; G_TIB = 0.918; G_SUR = 0.624; G_SUG = 0.478; G_SUB = 0.976;
+    G_DKR = 0.07; G_DKG = 0.04; G_DKB = 0.14; G_HVR = 0.22; G_HVG = 0.21; G_HVB = 0.27;
+  ) : t === 3 ? (
+    G_BG0R = 0.239; G_BG0G = 0.239; G_BG0B = 0.243; G_BG1R = 0.141; G_BG1G = 0.141; G_BG1B = 0.157;
+    G_PNR = 0.188; G_PNG = 0.188; G_PNB = 0.204; G_PER = 0.5; G_PEG = 0.52; G_PEB = 0.56;
+    G_BXR = 0.141; G_BXG = 0.141; G_BXB = 0.157; G_ACR = 0.376; G_ACG = 0.694; G_ACB = 0.925;
+    G_A2R = 0.62; G_A2G = 0.85; G_A2B = 1; G_T1R = 0.902; G_T1G = 0.902; G_T1B = 0.871;
+    G_T2R = 0.824; G_T2G = 0.824; G_T2B = 0.788; G_T3R = 0.557; G_T3G = 0.557; G_T3B = 0.533;
+    G_KRR = 0.102; G_KRG = 0.102; G_KRB = 0.11; G_KBR = 0.255; G_KBG = 0.255; G_KBB = 0.263;
+    G_KHR = 0.32; G_KHG = 0.32; G_KHB = 0.34; G_KCR = 0.18; G_KCG = 0.18; G_KCB = 0.19;
+    G_TIR = 0.902; G_TIG = 0.902; G_TIB = 0.871; G_SUR = 0.376; G_SUG = 0.694; G_SUB = 0.925;
+    G_DKR = 0.03; G_DKG = 0.08; G_DKB = 0.13; G_HVR = 0.2; G_HVG = 0.27; G_HVB = 0.36;
+  ) : t === 4 ? (
+    G_BG0R = 0.165; G_BG0G = 0.18; G_BG0B = 0.227; G_BG1R = 0.075; G_BG1G = 0.09; G_BG1B = 0.145;
+    G_PNR = 0.145; G_PNG = 0.153; G_PNB = 0.2; G_PER = 0.42; G_PEG = 0.46; G_PEB = 0.58;
+    G_BXR = 0.086; G_BXG = 0.122; G_BXB = 0.204; G_ACR = 0.247; G_ACG = 0.588; G_ACB = 0.984;
+    G_A2R = 0.55; G_A2G = 0.75; G_A2B = 1; G_T1R = 0.902; G_T1G = 0.918; G_T1B = 0.965;
+    G_T2R = 0.827; G_T2G = 0.847; G_T2B = 0.922; G_T3R = 0.533; G_T3G = 0.565; G_T3B = 0.659;
+    G_KRR = 0.055; G_KRG = 0.067; G_KRB = 0.102; G_KBR = 0.227; G_KBG = 0.239; G_KBB = 0.263;
+    G_KHR = 0.3; G_KHG = 0.32; G_KHB = 0.37; G_KCR = 0.16; G_KCG = 0.17; G_KCB = 0.21;
+    G_TIR = 0.902; G_TIG = 0.918; G_TIB = 0.965; G_SUR = 0.247; G_SUG = 0.588; G_SUB = 0.984;
+    G_DKR = 0.02; G_DKG = 0.06; G_DKB = 0.16; G_HVR = 0.17; G_HVG = 0.21; G_HVB = 0.32;
+  ) : t === 5 ? (
+    G_BG0R = 0.227; G_BG0G = 0.165; G_BG0B = 0.196; G_BG1R = 0.094; G_BG1G = 0.094; G_BG1B = 0.11;
+    G_PNR = 0.173; G_PNG = 0.173; G_PNB = 0.188; G_PER = 0.52; G_PEG = 0.46; G_PEB = 0.5;
+    G_BXR = 0.125; G_BXG = 0.125; G_BXB = 0.141; G_ACR = 0.961; G_ACG = 0.239; G_ACB = 0.431;
+    G_A2R = 1; G_A2G = 0.6; G_A2B = 0.72; G_T1R = 0.894; G_T1G = 0.847; G_T1B = 0.863;
+    G_T2R = 0.757; G_T2G = 0.675; G_T2B = 0.706; G_T3R = 0.522; G_T3G = 0.471; G_T3B = 0.49;
+    G_KRR = 0.071; G_KRG = 0.071; G_KRB = 0.078; G_KBR = 0.192; G_KBG = 0.196; G_KBB = 0.208;
+    G_KHR = 0.27; G_KHG = 0.27; G_KHB = 0.29; G_KCR = 0.15; G_KCG = 0.15; G_KCB = 0.16;
+    G_TIR = 0.894; G_TIG = 0.847; G_TIB = 0.863; G_SUR = 0.961; G_SUG = 0.239; G_SUB = 0.431;
+    G_DKR = 0.14; G_DKG = 0.02; G_DKB = 0.06; G_HVR = 0.25; G_HVG = 0.17; G_HVB = 0.21;
+  ) : t === 6 ? (
+    G_BG0R = 0.165; G_BG0G = 0.133; G_BG0B = 0.118; G_BG1R = 0.059; G_BG1G = 0.059; G_BG1B = 0.059;
+    G_PNR = 0.094; G_PNG = 0.094; G_PNB = 0.094; G_PER = 0.5; G_PEG = 0.45; G_PEB = 0.42;
+    G_BXR = 0.075; G_BXG = 0.075; G_BXB = 0.075; G_ACR = 0.973; G_ACG = 0.612; G_ACB = 0.459;
+    G_A2R = 1; G_A2G = 0.78; G_A2B = 0.64; G_T1R = 0.925; G_T1G = 0.91; G_T1B = 0.89;
+    G_T2R = 0.847; G_T2G = 0.827; G_T2B = 0.804; G_T3R = 0.549; G_T3G = 0.525; G_T3B = 0.502;
+    G_KRR = 0.039; G_KRG = 0.039; G_KRB = 0.039; G_KBR = 0.165; G_KBG = 0.165; G_KBB = 0.165;
+    G_KHR = 0.24; G_KHG = 0.23; G_KHB = 0.22; G_KCR = 0.13; G_KCG = 0.13; G_KCB = 0.13;
+    G_TIR = 0.925; G_TIG = 0.91; G_TIB = 0.89; G_SUR = 0.973; G_SUG = 0.612; G_SUB = 0.459;
+    G_DKR = 0.14; G_DKG = 0.06; G_DKB = 0.03; G_HVR = 0.24; G_HVG = 0.18; G_HVB = 0.15;
+  );
+);
+
+function gpanel(x, y, w, h, ttl) local(xx, yy, ww, hh, rr) (
+  xx = floor(gsx(x)); yy = floor(gsy(y)); ww = ceil(w * G_SC); hh = ceil(h * G_SC); rr = max(2, floor(10 * G_SC));
+  gfrr(xx + 2, yy + 3, xx + ww + 2, yy + hh + 3, rr, 0, 0, 0, 0.3);
+  gfrr(xx, yy, xx + ww, yy + hh, rr, G_PNR, G_PNG, G_PNB, 0.95);
+  gbord(xx, yy, xx + ww, yy + hh, rr, max(1, floor(G_SC + 0.5)), G_PER, G_PEG, G_PEB, 0.4);
+  strlen(ttl) > 0 ? gtext(x + w * 0.5, y + 16, ttl, 3, G_T2R, G_T2G, G_T2B, 1, 1);
+);
+
+function gsection(x0, x1, y, ttl) local(tw, th, cx) (
+  gfx_setfont(3); gfx_measurestr(ttl, tw, th);
+  cx = (x0 + x1) * 0.5;
+  gtext(cx, y, ttl, 3, G_T2R, G_T2G, G_T2B, 1, 1);
+  gfx_set(G_PER, G_PEG, G_PEB, 0.55);
+  gfx_rect(floor(gsx(x0)), floor(gsy(y)), max(1, floor(gsx(cx) - tw * 0.5 - 10 * G_SC) - floor(gsx(x0))), max(1, floor(G_SC + 0.4)));
+  gfx_rect(ceil(gsx(cx) + tw * 0.5 + 10 * G_SC), floor(gsy(y)), max(1, floor(gsx(x1)) - ceil(gsx(cx) + tw * 0.5 + 10 * G_SC)), max(1, floor(G_SC + 0.4)));
+);
+
+// Controls
+
+function gwx(x) ( 14 + (x - 286) * (1032 / 760); );
+function gctl(k, x, y, ctr, lbl) ( GKX[k] = gwx(x); GKY[k] = y; GKC[k] = ctr; GKL[k] = 400 + k; strcpy(400 + k, lbl); );
+G_R1 = 316; G_R2 = 446;
+gctl(2, 335, G_R1, 0, "TIME"); gctl(7, 407, G_R1, 0, "SIZE"); gctl(20, 479, G_R1, 0, "DIFFUSION");
+gctl(8, 551, G_R1, 0, "QUALITY"); gctl(15, 623, G_R1, 0, "SEED");
+gctl(10, 708, G_R1, 0, "PRE-DELAY"); gctl(9, 780, G_R1, 0, "WIDTH"); gctl(0, 852, G_R1, 0, "DRY");
+gctl(1, 924, G_R1, 0, "WET"); gctl(16, 996, G_R1, 0, "HOLD");
+gctl(3, 327, G_R2, 0, "LOW FREQ"); gctl(4, 393, G_R2, 0.6241961, "LOW MULT");
+gctl(5, 459, G_R2, 0, "HIGH FREQ"); gctl(6, 525, G_R2, 0.6241961, "HIGH MULT");
+gctl(11, 605, G_R2, 0, "LOW FREQ"); gctl(12, 671, G_R2, 0.75, "LOW CUT");
+gctl(13, 737, G_R2, 0, "HIGH FREQ"); gctl(14, 803, G_R2, 0.75, "HIGH CUT");
+gctl(17, 878, G_R2, 0, "AMOUNT"); gctl(18, 942, G_R2, 0, "ATTACK"); gctl(19, 1006, G_R2, 0, "RELEASE");
+G_KRAD = 21;
+G_NP = 21;
+G_NPS = 21;
+G_NPL = 21;
+G_H = 540;
+function glocked(k) ( lockDW >= 0.5 && (k === 0 || k === 1); );
+
+function gpn(i) ( strcpy_substr(#g_pnm, GPS[i], GPO[i], GPL[i]); );
+@@PROGRAM_STRINGS@@
+
+function gget(k) (
+  k === 0 ? p0 : k === 1 ? p1 : k === 2 ? p2 : k === 3 ? p3 : k === 4 ? p4 : k === 5 ? p5 : k === 6 ? p6 : k === 7 ? p7 : k === 8 ? p8 : k === 9 ? p9 : k === 10 ? p10 : k === 11 ? p11 : k === 12 ? p12 : k === 13 ? p13 : k === 14 ? p14 : k === 15 ? p15 : k === 16 ? p16 : k === 17 ? p17 : k === 18 ? p18 : k === 19 ? p19 : p20;
+);
+function gput(k, v) (
+  k === 0 ? p0 = v : k === 1 ? p1 = v : k === 2 ? p2 = v : k === 3 ? p3 = v : k === 4 ? p4 = v : k === 5 ? p5 = v : k === 6 ? p6 = v : k === 7 ? p7 = v : k === 8 ? p8 = v : k === 9 ? p9 = v : k === 10 ? p10 = v : k === 11 ? p11 = v : k === 12 ? p12 = v : k === 13 ? p13 = v : k === 14 ? p14 = v : k === 15 ? p15 = v : k === 16 ? p16 = v : k === 17 ? p17 = v : k === 18 ? p18 = v : k === 19 ? p19 = v : p20 = v;
+);
+function gauto(k, e) (
+  k === 0 ? slider_automate(p0, e) : k === 1 ? slider_automate(p1, e) : k === 2 ? slider_automate(p2, e) :
+  k === 3 ? slider_automate(p3, e) : k === 4 ? slider_automate(p4, e) : k === 5 ? slider_automate(p5, e) :
+  k === 6 ? slider_automate(p6, e) : k === 7 ? slider_automate(p7, e) : k === 8 ? slider_automate(p8, e) :
+  k === 9 ? slider_automate(p9, e) : k === 10 ? slider_automate(p10, e) : k === 11 ? slider_automate(p11, e) :
+  k === 12 ? slider_automate(p12, e) : k === 13 ? slider_automate(p13, e) : k === 14 ? slider_automate(p14, e) :
+  k === 15 ? slider_automate(p15, e) : k === 16 ? slider_automate(p16, e) : k === 17 ? slider_automate(p17, e) :
+  k === 18 ? slider_automate(p18, e) : k === 19 ? slider_automate(p19, e) : k === 20 ? slider_automate(p20, e) :
+  k === 100 ? slider_automate(prog, e) : k === 101 ? slider_automate(g_theme, e) : slider_automate(lockDW, e);
+);
+
+function gfreqstr(f) ( f < 1000 ? sprintf(#g_tx, "%.0f Hz", f) : sprintf(#g_tx, "%.2f kHz", f / 1000); #g_tx; );
+function gval(k, v) local(g, ms) (
+  (k === 0 || k === 1) ? ( g = 2 * v ^ 2.5; g <= 0 ? strcpy(#g_tx, "-inf dB") : ( g = 20 * log10(g); sprintf(#g_tx, "%.1f dB", abs(g) < 0.05 ? 0 : g); ); ) :
+  k === 2 ? ( ms = 100 * 200 ^ v; ms >= 1000 ? sprintf(#g_tx, "%.2f s", ms / 1000) : sprintf(#g_tx, "%.0f ms", ms); ) :
+  k === 3 ? gfreqstr(25 * 40 ^ v) : k === 5 ? gfreqstr(500 * 44 ^ v) :
+  k === 11 ? gfreqstr(25 * 240 ^ v) : k === 13 ? gfreqstr(250 * 88 ^ v) :
+  (k === 4 || k === 6) ? sprintf(#g_tx, "%.0f %%", 10 * 40 ^ v) :
+  (k === 7 || k === 8 || k === 9 || k === 20) ? sprintf(#g_tx, "%.0f %%", 100 * v) :
+  k === 10 ? sprintf(#g_tx, "%.1f ms", 500 * v * v) :
+  (k === 12 || k === 14) ? ( g = -18 + 24 * v; sprintf(#g_tx, "%+.1f dB", abs(g) < 0.05 ? 0 : g); ) :
+  k === 15 ? sprintf(#g_tx, "%d", floor(1000 * v)) :
+  k === 16 ? strcpy(#g_tx, v >= 0.5 ? "ON" : "OFF") :
+  k === 17 ? sprintf(#g_tx, "%.0f", 100 * v * v) :
+  sprintf(#g_tx, "%.0f ms", 10 + 1490 * v);
+  #g_tx;
+);
+
+function gtip(id) (
+  id === 2 ? strcpy(#g_tip, "Time: reverb time (RT60) of the mid band") :
+  id === 7 ? strcpy(#g_tip, "Room Size: length of the delay network") :
+  id === 20 ? strcpy(#g_tip, "Diffusion: all-pass smearing inside every delay line") :
+  id === 8 ? strcpy(#g_tip, "Quality/Cpu: number of delay lines (2 .. 128)") :
+  id === 15 ? strcpy(#g_tip, "Seed/Variation: picks one of 1001 room layouts") :
+  id === 10 ? strcpy(#g_tip, "Pre-delay: delay before the reverb") :
+  id === 9 ? strcpy(#g_tip, "Width: stereo width of the reverb") :
+  id === 0 ? strcpy(#g_tip, "Dry Gain: level of the unprocessed signal") :
+  id === 1 ? strcpy(#g_tip, "Wet Gain: level of the reverb") :
+  id === 16 ? strcpy(#g_tip, "Hold: freeze the tail and mute the reverb input") :
+  id === 3 ? strcpy(#g_tip, "Low X-Over Freq: where the low decay multiplier takes over") :
+  id === 4 ? strcpy(#g_tip, "Low Time Mult: reverb time of the low band relative to Time") :
+  id === 5 ? strcpy(#g_tip, "High X-Over Freq: where the high decay multiplier takes over") :
+  id === 6 ? strcpy(#g_tip, "High Time Mult: reverb time of the high band relative to Time") :
+  id === 11 ? strcpy(#g_tip, "Lowshelf Freq: corner of the output low shelf") :
+  id === 12 ? strcpy(#g_tip, "Lowshelf Cut: gain of the output low shelf") :
+  id === 13 ? strcpy(#g_tip, "Highshelf Freq: corner of the output high shelf") :
+  id === 14 ? strcpy(#g_tip, "Highshelf Cut: gain of the output high shelf") :
+  id === 17 ? strcpy(#g_tip, "Gating Amount: how hard quiet input closes the reverb") :
+  id === 18 ? strcpy(#g_tip, "Gating Attack Time: how fast the gate opens") :
+  id === 19 ? strcpy(#g_tip, "Gating Release Time: how fast the gate closes") :
+  id === 30 ? strcpy(#g_tip, "Click to load this factory program") :
+  id === 31 ? strcpy(#g_tip, "Show the programs by this author") :
+  id === 32 ? strcpy(#g_tip, "Colour theme") :
+  id === 33 ? strcpy(#g_tip, lockDW >= 0.5 ? "Dry/Wet locked: program changes keep the current Dry and Wet" : "Lock Dry/Wet: keep the current Dry and Wet when changing programs") :
+  strcpy(#g_tip, "");
+  #g_tip;
+);
+
+// Decay display
+
+function gwarp(f, fs) ( tan((3.141592 * min(f, 0.49 * fs)) / fs); );
+function gshape(a, b) local(gm, gb, x) (
+  abs(a - b) < 0.000000000001 ? 1 : (
+    gm = exp(a); gb = exp(b); x = exp(-2 * sqrt(a * b));
+    sqrt(((gm * gm) - x) / (x - (gb * gb)));
+  );
+);
+function gsec(t, rr, ap) local(az, a0) (
+  az = rr * ap; a0 = 1 + ap * t;
+  G_B0 = (1 + az * t) / a0; G_B1 = (az * t - 1) / a0; G_A1 = (ap * t - 1) / a0;
+);
+function gmag2(b0, b1, a1, cw) ( (b0 * b0 + b1 * b1 + 2 * b0 * b1 * cw) / (1 + a1 * a1 + 2 * a1 * cw); );
+
+function gdecay(npts, fs) local(len, tsec, ml, mh, tl, th, a, bl, bh, rl, rh, i, f, cw, m, lb0, lb1, la1, hb0, hb1, ha1, h) (
+  len = nlines > 0 ? builtTotal / nlines : 1000;
+  tsec = 0.1 * 200 ^ p2; ml = 0.1 * 40 ^ p4; mh = 0.1 * 40 ^ p6;
+  tl = gwarp(25 * 40 ^ p3, fs); th = gwarp(500 * 44 ^ p5, fs);
+  a = ((-3 * log(10)) * (len + 1)) / (tsec * fs);
+  bl = a / ml; bh = a / mh; rl = exp(bl - a); rh = exp(bh - a); h = exp(a);
+  gsec(tl, rl, gshape(a, bl)); lb0 = G_B0; lb1 = G_B1; la1 = G_A1;
+  gsec(th, 1 / rh, 1 / gshape(a, bh)); hb0 = G_B0 * rh; hb1 = G_B1 * rh; ha1 = G_A1;
+  i = 0;
+  loop(npts,
+    f = 20 * 1000 ^ (i / (npts - 1));
+    cw = cos(2 * $pi * min(f, 0.499 * fs) / fs);
+    m = h * h * gmag2(lb0, lb1, la1, cw) * gmag2(hb0, hb1, ha1, cw);
+    GCV[i] = m < 1 ? (-6 * (len + 1)) / (fs * log10(max(m, 0.000000000000000001))) : 1000;
+    i += 1;
+  );
+  G_RT1K = tsec;
+);
+
+function gshelfdb(f, fs) local(g, t, rr, nz, np, b0, b1, a1, cw, m) (
+  cw = cos(2 * $pi * min(f, 0.499 * fs) / fs);
+  g = 10 ^ ((-18 + 24 * p12) / 20); t = gwarp(25 * 240 ^ p11, fs); rr = sqrt(g);
+  nz = t * rr; np = t / rr;
+  b0 = (1 + nz) / (1 + np); b1 = (nz - 1) / (1 + np); a1 = (np - 1) / (1 + np);
+  m = gmag2(b0, b1, a1, cw);
+  g = 10 ^ ((-18 + 24 * p14) / 20); t = gwarp(250 * 88 ^ p13, fs); rr = sqrt(g);
+  nz = t / rr; np = t * rr;
+  b0 = (g * (1 + nz)) / (1 + np); b1 = (g * (nz - 1)) / (1 + np); a1 = (np - 1) / (1 + np);
+  m *= gmag2(b0, b1, a1, cw);
+  10 * log10(max(m, 0.000000000001));
+);
+
+function gfx_knob(k, hov) local(cx, cy, r, a0, a1, t, sa, ca, c) (
+  cx = gsx(GKX[k]); cy = gsy(GKY[k]); r = G_KRAD * G_SC;
+  a0 = -140 * $pi / 180; a1 = 140 * $pi / 180;
+  t = gclamp(gget(k), 0, 1);
+  gfx_set(0, 0, 0, 0.4);
+  gfx_circle(cx, cy + 2 * G_SC, r + 2 * G_SC, 1, 1);
+  gfx_set(G_KRR, G_KRG, G_KRB, 1);
+  gfx_circle(cx, cy, r - 4 * G_SC, 1, 1);
+  hov ? gfx_set(G_KHR, G_KHG, G_KHB, 1) : gfx_set(G_KBR, G_KBG, G_KBB, 1);
+  gfx_circle(cx, cy, r - 6 * G_SC, 1, 1);
+  gfx_set(G_KCR, G_KCG, G_KCB, 1);
+  gfx_circle(cx, cy + 1.2 * G_SC, r - 8 * G_SC, 1, 1);
+  gann(cx, cy, r - 1.2 * G_SC, r + 1.2 * G_SC, a0, a1, 0, 0, 0, 0.45);
+  sa = a0 + (a1 - a0) * t;
+  c = a0 + (a1 - a0) * GKC[k];
+  abs(sa - c) > 0.001 ? (
+    gann(cx, cy, r - 3.5 * G_SC, r + 3.5 * G_SC, min(c, sa), max(c, sa), G_ACR, G_ACG, G_ACB, 0.2);
+    gann(cx, cy, r - 1.5 * G_SC, r + 1.5 * G_SC, min(c, sa), max(c, sa), G_ACR, G_ACG, G_ACB, 1);
+  );
+  gfx_set(0.98, 0.96, 0.95, hov ? 1 : 0.9);
+  gbar(cx + sin(sa) * r * 0.2, cy - cos(sa) * r * 0.2, cx + sin(sa) * (r - 7 * G_SC), cy - cos(sa) * (r - 7 * G_SC), max(1.5, 2.2 * G_SC));
+  gtext(GKX[k], GKY[k] + G_KRAD + 29, gval(k, gget(k)), 2, G_ACR, G_ACG, G_ACB, 1, 1);
+);
+
+function gfx_hold(hov) local(on, xx, yy, ww, hh, rr) (
+  on = p16 >= 0.5;
+  xx = floor(gsx(GKX[16] - 30)); yy = floor(gsy(GKY[16] - 15)); ww = ceil(60 * G_SC); hh = ceil(30 * G_SC); rr = floor(15 * G_SC);
+  gfrr(xx + 1, yy + 2, xx + ww + 1, yy + hh + 2, rr, 0, 0, 0, 0.35);
+  on ? (
+    gfrr(xx, yy, xx + ww, yy + hh, rr, G_ACR, G_ACG, G_ACB, hov ? 1 : 0.92);
+    gtext(GKX[16], GKY[16], "ON", 3, G_DKR, G_DKG, G_DKB, 1, 1);
+  ) : (
+    gfrr(xx, yy, xx + ww, yy + hh, rr, hov ? G_KHR : G_KBR, hov ? G_KHG : G_KBG, hov ? G_KHB : G_KBB, 1);
+    gbord(xx, yy, xx + ww, yy + hh, rr, max(1, floor(G_SC + 0.5)), G_PER, G_PEG, G_PEB, hov ? 0.8 : 0.5);
+    gtext(GKX[16], GKY[16], "OFF", 3, G_T2R, G_T2G, G_T2B, 1, 1);
+  );
+);
+
+function gfx_lock(hov) local(on, cx, cy, xx, yy, ww, hh, cr, cg, cb, lift, top) (
+  on = lockDW >= 0.5;
+  cx = gsx((GKX[0] + GKX[1]) * 0.5); cy = gsy(GKY[0] + 43);
+  xx = floor(gsx((GKX[0] + GKX[1]) * 0.5 - 11)); yy = floor(gsy(GKY[0] + 31)); ww = ceil(22 * G_SC); hh = ceil(24 * G_SC);
+  hov ? gfrr(xx, yy, xx + ww, yy + hh, floor(5 * G_SC), G_HVR, G_HVG, G_HVB, 0.9);
+  cr = on ? G_ACR : G_T3R; cg = on ? G_ACG : G_T3G; cb = on ? G_ACB : G_T3B;
+  lift = on ? 0 : 3.5; top = cy - (2.5 + lift) * G_SC;
+  gann(cx, top, 2.8 * G_SC, 4.4 * G_SC, -1.5708, 1.5708, cr, cg, cb, 1);
+  gfx_set(cr, cg, cb, 1);
+  gfx_rect(floor(cx - 4.4 * G_SC), floor(top), ceil(1.6 * G_SC), ceil((on ? 2.5 : 1.5) * G_SC));
+  gfx_rect(floor(cx + 2.8 * G_SC), floor(top), ceil(1.6 * G_SC), ceil((2.5 + lift) * G_SC) + 1);
+  xx = floor(cx - 6 * G_SC); yy = floor(cy - 0.5 * G_SC); ww = ceil(12 * G_SC); hh = ceil(9 * G_SC);
+  gfrr(xx, yy, xx + ww, yy + hh, floor(2 * G_SC), cr, cg, cb, 1);
+  gfx_set(G_PNR, G_PNG, G_PNB, 1);
+  gfx_rect(floor(cx - 0.8 * G_SC), floor(cy + 2.2 * G_SC), max(1, ceil(1.6 * G_SC)), ceil(3 * G_SC));
+);
+
+function gload(pn) local(k) (
+  k = 0;
+  loop(G_NPL, !glocked(k) ? ( gput(k, progTable[pn * G_NPS + k]); gauto(k, 0); ); k += 1);
+  prog = pn; gauto(100, 0);
+  k = 0; loop(G_NPL, !glocked(k) ? gauto(k, 1); k += 1); gauto(100, 1);
+  gDirty = 1;
+);
+
+function gcurprog() local(k, ok) (
+  ok = 1; k = 0;
+  loop(G_NPL, !glocked(k) && gget(k) !== progTable[floor(prog) * G_NPS + k] ? ok = 0; k += 1);
+  ok ? floor(prog) : -1;
+);
+
+function gfilter() local(i, n) (
+  n = 0; i = 0;
+  loop(@@NUM_PROGRAMS@@, ((G_CAT === 0 && GCS[GPA[i]] === G_SET) || GPA[i] === G_CAT) ? ( GFL[n] = i; n += 1; ); i += 1);
+  G_NFL = n;
+);
+
+function gviscats() local(c) (
+  G_NVC = 0; GVC[0] = 0; G_NVC = 1;
+  c = 1; loop(G_NCAT - 1, GCS[c] === G_SET ? ( GVC[G_NVC] = c; G_NVC += 1; ); c += 1);
+);
+G_NSETS < 1 ? G_NSETS = 1;
+G_GINIT ? 0 : ( G_SET = GCS[GPA[floor(gclamp(prog, 0, @@NUM_PROGRAMS@@ - 1))]]; G_CAT = 0; G_SCR = 0; G_LPROG = -1; G_GINIT = 1; );
+gviscats();
+G_PT = G_NSETS > 1 ? 120 : 94;
+G_PBX = max(376, ceil(24 + gtitle_w(0, 26) + 14 + gtitle_w(1, 13) + 18));
+gfilter();

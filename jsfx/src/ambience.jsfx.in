@@ -1,0 +1,678 @@
+desc: Ambience (Smartelectronix port) by chmaha
+author: chmaha
+version: 0.1
+about:
+  # Ambience
+  An unofficial preservation port of Magnus Jonsson's Ambience reverb (Smartelectronix, 2003),
+  made to keep it usable. Not affiliated with or endorsed by the original author.
+  Its output was checked against the original plugin's.
+  Parameters keep the original's normalised 0..1 ranges, so automation and the
+  89 factory programs behave as in the original.
+  The plugin reports 64 samples of latency (compensated by REAPER) so that the
+  original's 64-sample silence detection can be reproduced exactly.
+  One deliberate difference: when a decay ramp would land on unstable filter
+  values (the original can run away after a change to a very short Time), the
+  line is set to its exact target instead.
+  Copyright (C) 2026 chmaha (JSFX port). Ambience (C) Magnus Jonsson.
+  Port code licensed under GPL-3.0-or-later.
+  Claude generated some of this code
+
+@@SLIDERS@@
+slider22:prog=0<0,@@LAST_PROGRAM@@,1{@@PROGRAM_NAMES@@}>-Program
+slider23:g_theme=1<1,6,1{Ember,Violet,Ocean,Midnight,Rose,Copper}>-Theme
+slider24:lockDW=0<0,1,1{Off,On}>-Lock Dry/Wet
+
+options:maxmem=16777216 no_meter
+
+@init
+
+
+// Memory map
+
+mtBase = 0;
+posArr = 1000;
+ordArr = 1200;
+lineBase = 2000;
+lineStride = 40;
+vArr = 7400;
+inFifoL = 7600;
+inFifoR = 7728;
+outFifoL = 7856;
+outFifoR = 7984;
+scrL = 8200;
+scrR = 8264;
+progTable = 11900000;
+paramBase = 10400;
+sliderValue = 10450;
+preL = 16384;
+preR = 147456;
+preSize = 131072;
+dbuf = 300000;
+
+F_LEN = 0; F_POS = 1; F_NEXT = 2; F_SIDE = 3; F_SIGN = 4; F_TAPL = 5; F_TAPR = 6; F_APS = 7;
+F_LG = 8; F_LZ = 9; F_LP = 10; F_LW1 = 11; F_HG = 12; F_HZ = 13; F_HP = 14; F_HW1 = 15;
+F_SLOT = 16; F_STEP = 22; F_TGT = 28; F_RAMP = 34; F_READY = 35; F_BASE = 36;
+
+tiny30 = pow(10, -30);
+invSqrt2 = 1 / sqrt(2);
+anyRamp = 0;
+tiny12 = pow(10, -12);
+floatMin = pow(2, -126);
+
+// Factory programs
+
+function loadTable() (
+@@PROGRAM_TABLE_CODE@@
+);
+
+// Float32 emulation
+
+function f32(x) local(t) ( t = x * 536870913; t - (t - x); );
+
+function f32bits(f) local(e, m) (
+  f <= 0 ? 0 : (
+    e = floor(log(f) / log(2));
+    pow(2, e) > f ? e -= 1;
+    pow(2, e + 1) <= f ? e += 1;
+    m = (f / pow(2, e) - 1) * 8388608;
+    (e + 127) * 8388608 + floor(m + 0.5);
+  );
+);
+
+function bitsf32(b) local(e, m) (
+  e = floor(b / 8388608);
+  m = b - e * 8388608;
+  (1 + m / 8388608) * pow(2, e - 127);
+);
+
+// 32-bit integer helpers, exact in doubles (bitwise operators only on 16-bit halves)
+
+function hi16(a) ( floor(a / 65536); );
+function lo16(a) ( a - floor(a / 65536) * 65536; );
+function mod32(a) ( a - floor(a / 4294967296) * 4294967296; );
+function xor32(a, b) ( ((hi16(a) ~ hi16(b)) * 65536) + (lo16(a) ~ lo16(b)); );
+function and32(a, b) ( ((hi16(a) & hi16(b)) * 65536) + (lo16(a) & lo16(b)); );
+function shr32(a, k) ( floor(a / pow(2, k)); );
+function shl32(a, k) local(m) ( m = pow(2, 32 - k); (a - floor(a / m) * m) * pow(2, k); );
+function mul32(a, b) local(ah, al, h) (
+  ah = hi16(a); al = lo16(a);
+  h = ah * b; h = h - floor(h / 65536) * 65536;
+  mod32((h * 65536) + (al * b));
+);
+
+// Mersenne Twister with the original's extra seeding mix
+
+function mtInit(seed) local(i, x) (
+  mtBase[0] = seed;
+  i = 1; loop(623, mtBase[i] = mul32(mtBase[i - 1], 69069); i += 1);
+  x = 373737;
+  i = 1;
+  loop(623,
+    mtBase[i] = xor32(mtBase[i], x);
+    x = mod32(mul32(x, 5531) + 81547);
+    x = xor32(x, xor32(shl32(x, 19), shr32(x, 9)));
+    i += 1;
+  );
+  mtIndex = 624;
+);
+
+function mtNext() local(k, y, hb, lb) (
+  mtIndex >= 624 ? (
+    k = 0;
+    loop(624,
+      hb = mtBase[k] >= 2147483648 ? 2147483648 : 0;
+      lb = mtBase[(k + 1) % 624];
+      lb = lb - floor(lb / 2147483648) * 2147483648;
+      y = hb + lb;
+      mtBase[k] = xor32(xor32(mtBase[(k + 397) % 624], floor(y / 2)), (y - floor(y / 2) * 2) > 0.5 ? 2567483615 : 0);
+      k += 1;
+    );
+    mtIndex = 0;
+  );
+  y = mtBase[mtIndex]; mtIndex += 1;
+  y = xor32(y, shr32(y, 11));
+  y = xor32(y, and32(shl32(y, 7), 2636928640));
+  y = xor32(y, and32(shl32(y, 15), 4022730752));
+  y = xor32(y, shr32(y, 18));
+  y;
+);
+
+function mulHi(u, tot) local(ua, ub, q, rr) (
+  ua = hi16(u) * tot; ub = lo16(u) * tot;
+  q = floor(ua / 65536); rr = ua - q * 65536;
+  q + floor(((rr * 65536) + ub) / 4294967296);
+);
+
+function isPrime(n) local(i, ok) (
+  n < 2 ? 0 : (
+    ok = 1; i = 2;
+    while (ok && i * i <= n) ( n - floor(n / i) * i === 0 ? ok = 0; i += 1; );
+    ok;
+  );
+);
+
+// Parameter mappings
+
+function par(i) ( paramBase[i]; );
+function ampOf(v) ( 2 * pow(v, 2.5); );
+function dryOf() ( ampOf(par(0)); );
+function wetOf() ( ampOf(par(1)); );
+function timeOf(v) ( 0.1 * pow(200, v); );
+function multOf(v) ( 0.1 * pow(40, v); );
+function warp(f) ( tan((3.141592 * min(f, 0.49 * srate)) / srate); );
+
+function shapeOf(a, b) local(gm, gb, x) (
+  abs(a - b) < tiny12 ? 1 : (
+    gm = exp(a); gb = exp(b); x = exp(-2 * sqrt(a * b));
+    sqrt(((gm * gm) - x) / (x - (gb * gb)));
+  );
+);
+
+function section(t, rr, ap) local(az, a0) (
+  az = rr * ap; a0 = 1 + ap * t;
+  sb0 = (1 + az * t) / a0; sb1 = (az * t - 1) / a0; sa1 = (ap * t - 1) / a0;
+);
+
+function shelfDesign(low, fc, gainDb) local(g, t, rr, nz, np, kk, a0) (
+  g = pow(10, gainDb / 20); t = warp(fc); rr = sqrt(g);
+  nz = low ? t * rr : t / rr; np = low ? t / rr : t * rr; kk = low ? 1 : g;
+  a0 = 1 + np;
+  sb0 = (kk * (1 + nz)) / a0; sb1 = (kk * (nz - 1)) / a0; sa1 = (np - 1) / a0;
+);
+
+// Generic linear ramp (rebuild fades, hold input)
+
+function rampTo(t, steps) instance(value, step, target, left) (
+  target = t; step = (t - value) / steps; left = steps;
+);
+function rampRun() instance(value, step, target, left) (
+  left > 0 ? ( left -= 1; left === 0 ? value = target : value += step; );
+);
+
+// Output shelf ramp on raw float32 bits
+
+shelfK = bitsf32(1065353233);
+
+function shelfDerive() instance(b0, b1, b2, s0, s1, s2) (
+  s0 = bitsf32(b0);
+  s1 = f32(shelfK - bitsf32(b1));
+  s2 = f32(bitsf32(b2) - shelfK);
+);
+function shelfSet(c0, c1, c2, n, jump) instance(b0, b1, b2, t0, t1, t2, d0, d1, d2, left, ready) local(n0, n1, n2) (
+  n0 = f32bits(f32(c0));
+  n1 = f32bits(f32(shelfK - f32(c1)));
+  n2 = f32bits(f32(f32(c2) + shelfK));
+  (ready && !jump && n0 === t0 && n1 === t1 && n2 === t2) ? 0 : (
+    t0 = n0; t1 = n1; t2 = n2;
+    (jump || !ready) ? (
+      b0 = t0; b1 = t1; b2 = t2; left = 0; ready = 1;
+      this.shelfDerive();
+    ) : (
+      d0 = (t0 - b0) / n; d0 = d0 < 0 ? ceil(d0) : floor(d0);
+      d1 = (t1 - b1) / n; d1 = d1 < 0 ? ceil(d1) : floor(d1);
+      d2 = (t2 - b2) / n; d2 = d2 < 0 ? ceil(d2) : floor(d2);
+      left = n;
+    );
+  );
+);
+function shelfTick() instance(b0, b1, b2, d0, d1, d2, left) (
+  left > 0 ? ( b0 += d0; b1 += d1; b2 += d2; left -= 1; this.shelfDerive(); );
+);
+function shelfJump() instance(b0, b1, b2, t0, t1, t2, left) (
+  b0 = t0; b1 = t1; b2 = t2; left = 0; this.shelfDerive();
+);
+function shelfRun(x, coef*) instance(v1) local(v, y) (
+  v = coef.s0 * x + coef.s1 * v1;
+  y = v + coef.s2 * v1;
+  v1 = v;
+  y;
+);
+
+// Network
+
+function networkShape() local(sv, pairs, sizeMs, length) (
+  sv = par(15);
+  shapeSeed = floor((1 - sv) * 3966889 + sv * 8334647);
+  pairs = 1 + floor(par(8) * 63 + 0.5);
+  shapeN = 2 * pairs;
+  sizeMs = f32(12 * pow(16, par(7)));
+  length = shapeN * sizeMs * srate * f32(0.001) + 0.5;
+  shapeTotal = max(floor(length), shapeN);
+  while (!isPrime(shapeTotal)) ( shapeTotal += 1; );
+);
+
+function networkChanged() (
+  networkShape();
+  nlines === 0 || shapeSeed !== builtSeed || shapeN !== builtN || shapeTotal !== builtTotal;
+);
+
+function rebuild() local(i, k, pp, dup, j, key, g, rec, o, sd, th, ga, gb, base) (
+  networkShape();
+  builtSeed = shapeSeed; builtN = shapeN; builtTotal = shapeTotal;
+  mtInit(shapeSeed);
+  i = 0;
+  loop(shapeN,
+    dup = 1;
+    while (dup) (
+      pp = mulHi(mtNext(), shapeTotal);
+      dup = 0; j = 0;
+      loop(i, posArr[j] === pp ? dup = 1; j += 1);
+    );
+    posArr[i] = pp;
+    i += 1;
+  );
+  i = 0; loop(shapeN, ordArr[i] = i; i += 1);
+  i = 1;
+  loop(shapeN - 1,
+    key = ordArr[i]; j = i - 1;
+    while (j >= 0 && posArr[ordArr[j]] > posArr[key]) ( ordArr[j + 1] = ordArr[j]; j -= 1; );
+    ordArr[j + 1] = key;
+    i += 1;
+  );
+  nlines = shapeN;
+  k = 0;
+  loop(nlines,
+    rec = lineBase + ordArr[k] * lineStride;
+    memset(rec, 0, lineStride);
+    rec[F_NEXT] = ordArr[(k + 1) % nlines];
+    k += 1;
+  );
+  g = 4 * sqrt(shapeTotal / (floor(nlines / 2) * srate));
+  base = dbuf;
+  i = 0;
+  loop(nlines,
+    rec = lineBase + i * lineStride;
+    o = rec[F_NEXT];
+    pp = posArr[o] - posArr[i];
+    pp < 0 ? pp += shapeTotal;
+    rec[F_LEN] = pp;
+    rec[F_BASE] = base;
+    memset(base, 0, pp);
+    base += pp;
+    sd = o % 2;
+    rec[F_SIDE] = sd;
+    rec[F_SIGN] = (sd === 0 ? 1 : -1) * ((floor(o / 2) % 2) === 0 ? 1 : -1);
+    th = (((mtNext() / 4294967295) - 0.5) * $pi) / 8;
+    ga = (1 - sd) * g; gb = sd * g;
+    rec[F_TAPL] = (cos(th) * ga - sin(th) * gb) / sqrt(nlines);
+    rec[F_TAPR] = (sin(th) * ga + cos(th) * gb) / sqrt(nlines);
+    rec[F_SLOT] = 1; rec[F_SLOT + 3] = 1;
+    rec[F_LG] = 1; rec[F_HG] = 1;
+    i += 1;
+  );
+  memset(vArr, 0, nlines);
+  networkDirty = 0;
+  coefDirty = 1;
+  netIn.value = 0; netOut.value = 0;
+  holdIn.value = holdIn.target = par(16) >= 0.5 ? 0 : 1;
+  holdIn.left = 0;
+  netIn.rampTo(1, fadeInSteps);
+  netOut.rampTo(1, fadeInSteps);
+);
+
+function applySlots(rec) (
+  rec[F_LG] = rec[F_SLOT]; rec[F_LP] = rec[F_SLOT + 2]; rec[F_LZ] = rec[F_SLOT + 2] - rec[F_SLOT + 1];
+  rec[F_HG] = rec[F_SLOT + 3]; rec[F_HP] = rec[F_SLOT + 5]; rec[F_HZ] = rec[F_SLOT + 5] - rec[F_SLOT + 4];
+);
+
+function guardStability(rec) local(gl, pl, zl, gh, ph, zh, dc, ny, k) (
+  gl = rec[F_SLOT]; pl = rec[F_SLOT + 2]; zl = rec[F_SLOT + 2] - rec[F_SLOT + 1];
+  gh = rec[F_SLOT + 3]; ph = rec[F_SLOT + 5]; zh = rec[F_SLOT + 5] - rec[F_SLOT + 4];
+  dc = abs((((gl * (1 - zl)) / (1 - pl)) * gh * (1 - zh)) / (1 - ph));
+  ny = abs((((gl * (1 + zl)) / (1 + pl)) * gh * (1 + zh)) / (1 + ph));
+  (abs(pl) >= 1 || abs(ph) >= 1 || dc > 1.001 || ny > 1.001) ? (
+    k = 0; loop(6, rec[F_SLOT + k] = f32(rec[F_TGT + k]); k += 1);
+  );
+);
+
+function setDamping(rec, c0, c1, c2, c3, c4, c5) local(k, same, inv) (
+  dt0 = f32(c0); dt1 = f32(c2) + f32(-c1); dt2 = f32(c2);
+  dt3 = f32(c3); dt4 = f32(c5) + f32(-c4); dt5 = f32(c5);
+  !rec[F_READY] ? (
+    rec[F_READY] = 1;
+    rec[F_TGT] = dt0; rec[F_TGT + 1] = dt1; rec[F_TGT + 2] = dt2;
+    rec[F_TGT + 3] = dt3; rec[F_TGT + 4] = dt4; rec[F_TGT + 5] = dt5;
+    k = 0; loop(6, rec[F_SLOT + k] = f32(rec[F_TGT + k]); k += 1);
+    rec[F_RAMP] = 0;
+    applySlots(rec);
+  ) : (
+    same = (rec[F_TGT] === dt0) && (rec[F_TGT + 1] === dt1) && (rec[F_TGT + 2] === dt2) &&
+           (rec[F_TGT + 3] === dt3) && (rec[F_TGT + 4] === dt4) && (rec[F_TGT + 5] === dt5);
+    !same ? (
+      inv = f32(1 / rampSteps);
+      rec[F_TGT] = dt0; rec[F_TGT + 1] = dt1; rec[F_TGT + 2] = dt2;
+      rec[F_TGT + 3] = dt3; rec[F_TGT + 4] = dt4; rec[F_TGT + 5] = dt5;
+      k = 0; loop(6, rec[F_STEP + k] = f32((rec[F_TGT + k] - rec[F_SLOT + k]) * inv); k += 1);
+      rec[F_RAMP] = rampSteps;
+      anyRamp = 1;
+    );
+  );
+);
+
+function advanceRamps(m) local(i, rec, k, j) (
+  k = 0; while (k < m && netIn.left > 0) ( netIn.rampRun(); k += 1; );
+  k = 0; while (k < m && netOut.left > 0) ( netOut.rampRun(); k += 1; );
+  k = 0; while (k < m && holdIn.left > 0) ( holdIn.rampRun(); k += 1; );
+  i = 0;
+  loop(nlines,
+    rec = lineBase + i * lineStride;
+    rec[F_RAMP] > 0 ? (
+      k = min(m, rec[F_RAMP]);
+      j = 0; loop(6, rec[F_SLOT + j] = f32(rec[F_SLOT + j] + rec[F_STEP + j] * k); j += 1);
+      rec[F_RAMP] -= k;
+      rec[F_RAMP] === 0 ? guardStability(rec);
+      applySlots(rec);
+    );
+    i += 1;
+  );
+);
+
+function updateCoefficients() local(newHold, tsec, ml, mh, tl, th, td, i, rec, a, bl, bh, rl, rh, h,
+                                  c0, c1, c2, c3, c4, c5, w, lf, lg, hf, hg, l0, l1, l2, h0, h1, h2) (
+  newHold = par(16) >= 0.5;
+  !holdReady ? ( holdIn.value = holdIn.target = newHold ? 0 : 1; holdIn.left = 0; holdReady = 1; )
+  : (newHold !== holdFlag && !fading) ? holdIn.rampTo(newHold ? 0 : 1, fadeSteps);
+  holdFlag = newHold;
+  tsec = timeOf(par(2));
+  ml = multOf(par(4)); mh = multOf(par(6));
+  tl = warp(25 * pow(40, par(3)));
+  th = warp(500 * pow(44, par(5)));
+  td = warp(10 * pow(2000, par(20)));
+  apc = (1 - td) / (1 + td);
+  !fading ? (
+    i = 0;
+    loop(nlines,
+      rec = lineBase + i * lineStride;
+      holdFlag ? setDamping(rec, 1, 0, 0, 1, 0, 0) : (
+        a = ((-3 * log(10)) * (rec[F_LEN] + 1)) / (tsec * srate);
+        bl = a / ml; bh = a / mh;
+        rl = exp(bl - a); rh = exp(bh - a);
+        h = exp(a / 2);
+        section(tl, rl, shapeOf(a, bl)); c0 = sb0; c1 = sb1; c2 = sa1;
+        section(th, 1 / rh, 1 / shapeOf(a, bh)); c3 = sb0; c4 = sb1; c5 = sa1;
+        setDamping(rec, c0 * h, -c1 / c0, -c2, c3 * rh * h, -c4 / c3, -c5);
+      );
+      i += 1;
+    );
+  );
+  w = par(9);
+  widthA = sqrt((1 + w) / 2);
+  widthB = sqrt((1 - w) / 2);
+  lf = 25 * pow(240, par(11)); lg = -18 + 24 * par(12);
+  hf = 250 * pow(88, par(13)); hg = -18 + 24 * par(14);
+  shelfDesign(1, lf, lg); l0 = sb0; l1 = sb1; l2 = sa1;
+  shelfDesign(0, hf, hg); h0 = sb0; h1 = sb1; h2 = sa1;
+  lg === 0 ? shelfLo.shelfSet(1, 0, 0, shelfSteps, !outReady) : shelfLo.shelfSet(l0, -l2, l1 / l0, shelfSteps, !outReady);
+  hg === 0 ? shelfHi.shelfSet(1, 0, 0, shelfSteps, !outReady) : shelfHi.shelfSet(h0, -h2, h1 / h0, shelfSteps, !outReady);
+  outReady = 1;
+  gateExponent = 0.5 * par(17) * par(17);
+  gateAttack = 1 - pow(10, -2000 / ((10 + 1490 * par(18)) * srate));
+  gateRelease = 1 - pow(10, -2000 / ((10 + 1490 * par(19)) * srate));
+  preDelayExact = ((500 * par(10) * par(10)) * srate) / 1000;
+  preTarget = floor(preDelayExact);
+  !preReady ? ( preDelay = preTarget; preReady = 1; )
+  : (preFadeLeft === 0 && preTarget !== preDelay) ? ( preNew = preTarget; preFadeS = 0; preFadeLeft = preFadeSteps; );
+  cutoffSamples = tsec * max(1, max(ml, mh)) * srate;
+  coefDirty = 0;
+);
+
+function tick(xl, xr) local(rec, y, o, x, d, w, k, b, pp, lw, hw, n, live) (
+  oL = 0; oR = 0;
+  rec = lineBase; n = 0;
+  loop(nlines,
+    b = rec[F_BASE];
+    y = b[rec[F_POS]];
+    vArr[n] = y;
+    oL += rec[F_TAPL] * y;
+    oR += rec[F_TAPR] * y;
+    rec += lineStride; n += 1;
+  );
+  rec = lineBase; live = 0;
+  loop(nlines,
+    anyRamp ? (
+      rec[F_RAMP] > 0 ? (
+        k = 0; loop(6, rec[F_SLOT + k] = f32(rec[F_SLOT + k] + rec[F_STEP + k]); k += 1);
+        rec[F_RAMP] -= 1;
+        rec[F_RAMP] === 0 ? guardStability(rec) : ( live = 1; );
+        applySlots(rec);
+      );
+    );
+    o = rec[F_NEXT];
+    x = (rec[F_SIDE] ? xr : xl) + (vArr[o] + rec[F_SIGN] * vArr[o ~ 1]) * invSqrt2;
+    lw = rec[F_LW1];
+    w = rec[F_LG] * x + rec[F_LP] * lw;
+    d = w - rec[F_LZ] * lw;
+    rec[F_LW1] = w;
+    hw = rec[F_HW1];
+    w = rec[F_HG] * d + rec[F_HP] * hw;
+    d = w - rec[F_HZ] * hw;
+    rec[F_HW1] = w;
+    y = apc * d + rec[F_APS];
+    rec[F_APS] = apc * y - d;
+    b = rec[F_BASE];
+    pp = rec[F_POS];
+    b[pp] = y;
+    pp += 1; pp >= rec[F_LEN] ? pp = 0;
+    rec[F_POS] = pp;
+    rec += lineStride;
+  );
+  anyRamp ? anyRamp = live;
+);
+
+// Host-level state
+
+function readParams() local(i, v, old) (
+@@READ_SLIDERS@@
+  i = 0;
+  loop(21,
+    v = f32(sliderValue[i]);
+    old = paramBase[i];
+    paramBase[i] = v;
+    old !== v ? (
+      (i === 15 || i === 8 || i === 7) ? ( fading ? restartFade = 1; networkDirty = 1; );
+      coefDirty = 1;
+    );
+    i += 1;
+  );
+);
+
+function resume() local(i, rec) (
+  (networkDirty || fading) ? ( fading = 0; rebuild(); );
+  coefDirty ? updateCoefficients();
+  memset(preL, 0, preSize); memset(preR, 0, preSize);
+  preFadeLeft = 0;
+  timerNet = timerWet = -1;
+  dryGain = dryOf();
+  wetGain = wetOf() * widthA;
+  crossGain = wetOf() * widthB;
+  preDelay = preTarget;
+  shelfLo.shelfJump(); shelfHi.shelfJump();
+  par(16) < 0.5 ? (
+    memset(dbuf, 0, builtTotal);
+    i = 0;
+    loop(nlines, rec = lineBase + i * lineStride; rec[F_APS] = 0; rec[F_LW1] = 0; rec[F_HW1] = 0; i += 1);
+  );
+  started = 1;
+);
+
+function blockPrologue() (
+  (networkDirty && !fading && !networkChanged()) ? networkDirty = 0;
+  (fading && restartFade) ? (
+    netIn.rampTo(0, fadeSteps); netOut.rampTo(0, fadeSteps); countdown = fadeSteps;
+  );
+  restartFade = 0;
+  (networkDirty && !fading) ? (
+    (nlines === 0 || !started) ? rebuild() : par(16) < 0.5 ? (
+      netIn.rampTo(0, fadeSteps); netOut.rampTo(0, fadeSteps); countdown = fadeSteps; fading = 1;
+    );
+  );
+  started = 1;
+  coefDirty ? updateCoefficients();
+  dryTarget = dryOf();
+  wetTarget = wetOf();
+);
+
+function inputActive(fifoStart, m) local(k, ix, sa, sb, act, orHi, orLo, bits) (
+  act = 0; orHi = 0; orLo = 0; k = 0;
+  while (k < m && !act) (
+    ix = fifoStart + k; ix -= floor(ix / 128) * 128;
+    sa = abs(inFifoL[ix]); sb = abs(inFifoR[ix]);
+    (sa >= silenceThreshold || sb >= silenceThreshold) ? act = 1 : (
+      sa >= floatMin ? ( bits = f32bits(sa); orHi |= hi16(bits); orLo |= lo16(bits); );
+      sb >= floatMin ? ( bits = f32bits(sb); orHi |= hi16(bits); orLo |= lo16(bits); );
+    );
+    k += 1;
+  );
+  act || ((orHi * 65536) + orLo) >= 841731191;
+);
+
+function processChunk(fifoStart, m) local(k, ix, l, r, runWet, runNet, gl, gr, pl, pr, dl, dr, mask, gn, go, fs32, xl, xr) (
+  !holdFlag ? (
+    timerNet -= m / cutoffSamples;
+    timerWet -= m / (cutoffSamples + preDelayExact);
+  );
+  inputActive(fifoStart, m) ? ( timerNet = 1; timerWet = 1; );
+  runWet = timerWet > 0;
+  runNet = runWet && timerNet > 0;
+  k = 0;
+  runNet ? (
+    loop(m,
+      ix = fifoStart + k; ix -= floor(ix / 128) * 128;
+      netIn.rampRun(); netOut.rampRun(); holdIn.rampRun();
+      xl = inFifoL[ix] * netIn.value * holdIn.value;
+      xr = inFifoR[ix] * netIn.value * holdIn.value;
+      tick(xl, xr);
+      scrL[k] = oL * netOut.value;
+      scrR[k] = oR * netOut.value;
+      k += 1;
+    );
+  ) : (
+    advanceRamps(m);
+    memset(scrL, 0, m); memset(scrR, 0, m);
+  );
+  mask = preSize - 1;
+  k = 0;
+  loop(m,
+    ix = fifoStart + k; ix -= floor(ix / 128) * 128;
+    l = inFifoL[ix]; r = inFifoR[ix];
+    gl = 1; gr = 1;
+    !runWet ? ( gateL = 0; gateR = 0; ) : (
+      pl = l * l; pr = r * r;
+      gateL += (pl > gateL ? gateAttack : gateRelease) * (pl - gateL);
+      gateR += (pr > gateR ? gateAttack : gateRelease) * (pr - gateR);
+    );
+    gateExponent > 0 ? (
+      gl = pow(min(1, gateL + tiny30), gateExponent);
+      gr = pow(min(1, gateR + tiny30), gateExponent);
+    );
+    dl = 0; dr = 0;
+    !runWet ? (
+      preFadeLeft > 0 ? ( preFadeLeft = 0; preDelay = preNew; );
+      preTarget !== preDelay ? preDelay = preTarget;
+      shelfLo.shelfTick(); shelfHi.shelfTick();
+      outFifoL[ix] = 0; outFifoR[ix] = 0;
+    ) : (
+      preL[prePos] = gl * scrL[k];
+      preR[prePos] = gr * scrR[k];
+      dl = preL[(prePos - preDelay) & mask];
+      dr = preR[(prePos - preDelay) & mask];
+      preFadeLeft > 0 ? (
+        fs32 = f32(preFadeS);
+        gn = sqrt(fs32); go = sqrt(f32(1 - fs32));
+        dl = gn * preL[(prePos - preNew) & mask] + go * dl;
+        dr = gn * preR[(prePos - preNew) & mask] + go * dr;
+        preFadeS = f32(f32(preFadeS) + f32(1 / preFadeSteps));
+        preFadeLeft -= 1;
+        preFadeLeft === 0 ? (
+          preDelay = preNew;
+          preTarget !== preDelay ? ( preNew = preTarget; preFadeS = 0; preFadeLeft = preFadeSteps; );
+        );
+      );
+      prePos = (prePos + 1) & mask;
+      shelfLo.shelfTick(); shelfHi.shelfTick();
+      dl = shelfLoL.shelfRun(dl, shelfLo); dl = shelfHiL.shelfRun(dl, shelfHi);
+      dr = shelfLoR.shelfRun(dr, shelfLo); dr = shelfHiR.shelfRun(dr, shelfHi);
+      dryGain += smooth * (dryTarget - dryGain);
+      wetGain += smooth * ((wetTarget * widthA) - wetGain);
+      crossGain += smooth * ((wetTarget * widthB) - crossGain);
+      outFifoL[ix] = dryGain * l + wetGain * dl + crossGain * dr;
+      outFifoR[ix] = dryGain * r + wetGain * dr + crossGain * dl;
+    );
+    k += 1;
+  );
+  (fading && !holdFlag) ? (
+    countdown -= m;
+    countdown <= 0 ? ( fading = 0; rebuild(); coefDirty ? updateCoefficients(); );
+  );
+);
+
+// Initialisation (construction + resume)
+
+pdc_delay = 64;
+pdc_bot_ch = 0;
+pdc_top_ch = 2;
+smooth = 1 - pow(10, -200 / srate);
+rampSteps = max(1, floor(0.02 * srate + 0.5) - 1);
+fadeSteps = floor(0.02 * srate + 0.5);
+fadeInSteps = fadeSteps;
+shelfSteps = max(1, floor(srate * 0.023));
+preFadeSteps = 1 - ceil(25 * srate * -0.001);
+silenceThreshold = bitsf32(841731191);
+loadTable();
+nlines = 0; fading = 0; started = 0; holdReady = 0; outReady = 0; preReady = 0; holdFlag = 0;
+restartFade = 0; countdown = 0; prePos = 0; gateL = 0; gateR = 0;
+networkDirty = 1; coefDirty = 1;
+@@READ_SLIDERS@@
+gi = 0; loop(21, paramBase[gi] = f32(sliderValue[gi]); gi += 1);
+lastProg = prog;
+resume();
+absPos = 0;
+
+function hostSlider() (
+  pdc_delay = 64;
+  pdc_bot_ch = 0;
+  pdc_top_ch = 2;
+  prog !== lastProg ? (
+    lastProg = prog;
+    gbase = progTable + floor(prog) * 21;
+  @@WRITE_SLIDERS@@
+    sliderchange(-1);
+  );
+  readParams();
+);
+
+@@GUI_INIT@@
+
+
+@slider
+
+hostSlider();
+
+@block
+
+gDirty ? ( gDirty = 0; hostSlider(); );
+blockLen = samplesblock;
+blockPos = 0;
+chunkStart = 0;
+blockPrologue();
+
+@sample
+
+sidx = absPos - floor(absPos / 128) * 128;
+inFifoL[sidx] = f32(spl0);
+inFifoR[sidx] = f32(spl1);
+blockPos += 1;
+chunkEnd = min(chunkStart + 64, blockLen);
+blockPos === chunkEnd ? (
+  processChunk(absPos - (chunkEnd - chunkStart) + 1 + 128, chunkEnd - chunkStart);
+  chunkStart = chunkEnd;
+);
+oidx = absPos - 64 + 128;
+oidx -= floor(oidx / 128) * 128;
+spl0 = outFifoL[oidx];
+spl1 = outFifoR[oidx];
+absPos += 1;
+
+@gfx 1060 540
+
+@@GUI_GFX@@

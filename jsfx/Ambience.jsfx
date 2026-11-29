@@ -1,0 +1,1899 @@
+desc: Ambience (Smartelectronix port) by chmaha
+author: chmaha
+version: 0.1
+about:
+  # Ambience
+  An unofficial preservation port of Magnus Jonsson's Ambience reverb (Smartelectronix, 2003),
+  made to keep it usable. Not affiliated with or endorsed by the original author.
+  Its output was checked against the original plugin's.
+  Parameters keep the original's normalised 0..1 ranges, so automation and the
+  89 factory programs behave as in the original.
+  The plugin reports 64 samples of latency (compensated by REAPER) so that the
+  original's 64-sample silence detection can be reproduced exactly.
+  One deliberate difference: when a decay ramp would land on unstable filter
+  values (the original can run away after a change to a very short Time), the
+  line is set to its exact target instead.
+  Copyright (C) 2026 chmaha (JSFX port). Ambience (C) Magnus Jonsson.
+  Port code licensed under GPL-3.0-or-later.
+  Claude generated some of this code
+
+slider1:p0=0.000000000<0,1,0>-Dry Gain
+slider2:p1=0.757857978<0,1,0>-Wet Gain
+slider3:p2=0.795464993<0,1,0>-Time
+slider4:p3=0.962126970<0,1,0>-Low X-Over Freq
+slider5:p4=0.303018004<0,1,0>-Low Time Mult
+slider6:p5=0.424237996<0,1,0>-High X-Over Freq
+slider7:p6=0.181829005<0,1,0>-High Time Mult
+slider8:p7=0.772728980<0,1,0>-Room Size
+slider9:p8=1.000000000<0,1,0>-Quality/Cpu
+slider10:p9=1.000000000<0,1,0>-Width
+slider11:p10=0.143924996<0,1,0>-Pre-delay
+slider12:p11=0.204534993<0,1,0>-Lowshelf Freq
+slider13:p12=0.590898991<0,1,0>-Lowshelf Cut
+slider14:p13=0.780296981<0,1,0>-Highshelf Freq
+slider15:p14=0.693189979<0,1,0>-Highshelf Cut
+slider16:p15=0.106051996<0,1,0>-Seed/Variation
+slider17:p16=0.000000000<0,1,0>-Hold
+slider18:p17=0.000000000<0,1,0>-Gating Amount
+slider19:p18=0.000000000<0,1,0>-Gating Attack Time
+slider20:p19=0.015137000<0,1,0>-Gating Release Time
+slider21:p20=0.500000000<0,1,0>-Diffusion
+slider22:prog=0<0,88,1{Papen-bright and long,Papen-dark rimba room,Papen-long verb,Papen-longer hall 01,Papen-snare room 01,Papen-snare room 02,Papen-snare room 03,Papen-snare room 04,Papen-snare room 05,Papen-snare room flex,Papen-snare room gater,Papen-snare room hit,Pady-Drums Easy,Pady-Drums Gated,Pady-Drums Wide,Pady-Guitar Crunch,Pady-Guitar Jeehaaa,Pady-Guitar Southern,Pady-Piano Body,Pady-Piano Bright,Pady-Vocal Easy,Pady-Vocal Mellow,Pady-Vocal Straight,Pollak-Large Church,Amoebe-Subtle,Amoebe-Presence,Amoebe-Outdoors,Amoebe-Roomy Snare,Amoebe-Hall,Amoebe-Muddy factory,Amoebe-Echo,Mairo-2000 ms Hall,Mairo-Background,Mairo-Far Guitar,Mairo-Nylon,Mairo-Point-to-point,Mairo-Rumble,Mairo-Lightpipe,Mairo-Talkin Head,Mairo-Move Aside,Mairo-Amalgama,Mairo-Drum Booth,Mairo-Frozen Room,Mairo-Bass Acoustics,Mairo-Openverb,Mairo-Zildjans,Mairo-Timpano,Stevie-Room vocals,Sascha K-LongVerb 1,Sascha K-LongVerb 2,Sascha K-Room,Topaz-Slap1,Topaz-Slap2,Topaz-Dreaming1,Topaz-Dreaming2,Topaz-Funking1,Topaz-Funking2,Topaz-Ahead1,Topaz-Fused,Golden-Echo,rp-[125] Speedy J kick,rp-[125] Triplet delay,rp-[130] 1/8 Hi rev. 2,rp-[130] 303 Accentizer,rp-[130] 4/4 Hi reverse,rp-[130] Speedy J kick,rp-[130] Swing'ya hats,rp-[135] Speedy J kick,rp-[135] Tom Twister,rp-[140] Speedy J kick,rp-Breath of bass-HOLD,rp-From rim to dust,rp-Nicht so zimperlich.,J Ring-drum room,J Ring-gated drum,J Ring-piano,J Ring-room,J Ring-warm,Griels-Standard,Vic-Concert Hall Dark,Vic-Concert Hall Bright,Vic-Concert Hall 3,Vic-Bright Slapback 1,Vic-Arena 1,Vic-Cathedral 1,Vic-Cathedral 2,Vic-Plate 1,Vic-Tiled Room 1,Vic-Gated 1}>-Program
+slider23:g_theme=1<1,6,1{Ember,Violet,Ocean,Midnight,Rose,Copper}>-Theme
+slider24:lockDW=0<0,1,1{Off,On}>-Lock Dry/Wet
+
+options:maxmem=16777216 no_meter
+
+@init
+
+
+// Memory map
+
+mtBase = 0;
+posArr = 1000;
+ordArr = 1200;
+lineBase = 2000;
+lineStride = 40;
+vArr = 7400;
+inFifoL = 7600;
+inFifoR = 7728;
+outFifoL = 7856;
+outFifoR = 7984;
+scrL = 8200;
+scrR = 8264;
+progTable = 11900000;
+paramBase = 10400;
+sliderValue = 10450;
+preL = 16384;
+preR = 147456;
+preSize = 131072;
+dbuf = 300000;
+
+F_LEN = 0; F_POS = 1; F_NEXT = 2; F_SIDE = 3; F_SIGN = 4; F_TAPL = 5; F_TAPR = 6; F_APS = 7;
+F_LG = 8; F_LZ = 9; F_LP = 10; F_LW1 = 11; F_HG = 12; F_HZ = 13; F_HP = 14; F_HW1 = 15;
+F_SLOT = 16; F_STEP = 22; F_TGT = 28; F_RAMP = 34; F_READY = 35; F_BASE = 36;
+
+tiny30 = pow(10, -30);
+invSqrt2 = 1 / sqrt(2);
+anyRamp = 0;
+tiny12 = pow(10, -12);
+floatMin = pow(2, -126);
+
+// Factory programs
+
+function loadTable() (
+  progTable[0] = 0.0; progTable[1] = 0.757857978; progTable[2] = 0.795464993; progTable[3] = 0.96212697; progTable[4] = 0.303018004; progTable[5] = 0.424237996; progTable[6] = 0.181829005; progTable[7] = 0.77272898; progTable[8] = 1.0; progTable[9] = 1.0; progTable[10] = 0.143924996; progTable[11] = 0.204534993; progTable[12] = 0.590898991; progTable[13] = 0.780296981; progTable[14] = 0.693189979; progTable[15] = 0.106051996; progTable[16] = 0.0; progTable[17] = 0.0; progTable[18] = 0.0; progTable[19] = 0.015137; progTable[20] = 0.5;
+  progTable[21] = 0.0; progTable[22] = 0.757857978; progTable[23] = 0.431805998; progTable[24] = 0.96212697; progTable[25] = 0.454542994; progTable[26] = 0.560594022; progTable[27] = 0.325755; progTable[28] = 0.50001502; progTable[29] = 1.0; progTable[30] = 1.0; progTable[31] = 0.227271006; progTable[32] = 0.204534993; progTable[33] = 0.590898991; progTable[34] = 0.780296981; progTable[35] = 0.693189979; progTable[36] = 0.181829005; progTable[37] = 0.0; progTable[38] = 0.0; progTable[39] = 0.0; progTable[40] = 0.015137; progTable[41] = 0.5;
+  progTable[42] = 0.0; progTable[43] = 0.757857978; progTable[44] = 0.742424011; progTable[45] = 0.590898991; progTable[46] = 0.727286994; progTable[47] = 0.469709992; progTable[48] = 0.568193972; progTable[49] = 0.68938297; progTable[50] = 1.0; progTable[51] = 1.0; progTable[52] = 0.212134004; progTable[53] = 0.219703004; progTable[54] = 0.625003994; progTable[55] = 0.780296981; progTable[56] = 0.51135999; progTable[57] = 0.045442; progTable[58] = 0.0; progTable[59] = 0.0; progTable[60] = 0.0; progTable[61] = 0.0; progTable[62] = 0.5;
+  progTable[63] = 0.0; progTable[64] = 0.757857978; progTable[65] = 0.712118983; progTable[66] = 0.96212697; progTable[67] = 0.454542994; progTable[68] = 0.393932998; progTable[69] = 0.242439002; progTable[70] = 0.727286994; progTable[71] = 1.0; progTable[72] = 1.0; progTable[73] = 0.0909150019; progTable[74] = 0.204534993; progTable[75] = 0.590898991; progTable[76] = 0.780296981; progTable[77] = 0.693189979; progTable[78] = 0.106051996; progTable[79] = 0.0; progTable[80] = 0.0; progTable[81] = 0.0; progTable[82] = 0.015137; progTable[83] = 0.5;
+  progTable[84] = 0.0; progTable[85] = 0.757857978; progTable[86] = 0.454542994; progTable[87] = 0.628772974; progTable[88] = 0.363628; progTable[89] = 0.469709992; progTable[90] = 0.568193972; progTable[91] = 0.325755; progTable[92] = 1.0; progTable[93] = 1.0; progTable[94] = 0.227271006; progTable[95] = 0.219703004; progTable[96] = 0.323855013; progTable[97] = 0.780296981; progTable[98] = 0.51135999; progTable[99] = 0.204534993; progTable[100] = 0.0; progTable[101] = 0.0; progTable[102] = 0.0; progTable[103] = 0.128787994; progTable[104] = 0.5;
+  progTable[105] = 0.0; progTable[106] = 0.757857978; progTable[107] = 0.318186015; progTable[108] = 0.356059015; progTable[109] = 0.833338022; progTable[110] = 0.522720993; progTable[111] = 0.295450002; progTable[112] = 0.166661993; progTable[113] = 1.0; progTable[114] = 1.0; progTable[115] = 0.189398006; progTable[116] = 0.265145004; progTable[117] = 0.193182006; progTable[118] = 0.530290008; progTable[119] = 0.500007987; progTable[120] = 0.106051996; progTable[121] = 0.0; progTable[122] = 0.166661993; progTable[123] = 0.0; progTable[124] = 0.363628; progTable[125] = 0.5;
+  progTable[126] = 0.0; progTable[127] = 0.757857978; progTable[128] = 0.507583976; progTable[129] = 0.356059015; progTable[130] = 0.833338022; progTable[131] = 0.681814015; progTable[132] = 0.295450002; progTable[133] = 0.409101009; progTable[134] = 1.0; progTable[135] = 1.0; progTable[136] = 0.356059015; progTable[137] = 0.265145004; progTable[138] = 0.193182006; progTable[139] = 0.530290008; progTable[140] = 0.500007987; progTable[141] = 0.106051996; progTable[142] = 0.0; progTable[143] = 0.431805998; progTable[144] = 0.0; progTable[145] = 0.106051996; progTable[146] = 0.5;
+  progTable[147] = 0.0; progTable[148] = 0.757857978; progTable[149] = 0.522720993; progTable[150] = 0.189398006; progTable[151] = 1.0; progTable[152] = 1.0; progTable[153] = 0.0; progTable[154] = 0.030305; progTable[155] = 1.0; progTable[156] = 1.0; progTable[157] = 0.356059015; progTable[158] = 0.265145004; progTable[159] = 0.159099996; progTable[160] = 0.530290008; progTable[161] = 0.66476202; progTable[162] = 0.0909150019; progTable[163] = 0.0; progTable[164] = 0.515151978; progTable[165] = 0.0; progTable[166] = 0.0984830037; progTable[167] = 0.5;
+  progTable[168] = 0.0; progTable[169] = 0.757857978; progTable[170] = 0.409101009; progTable[171] = 0.431805998; progTable[172] = 0.151524007; progTable[173] = 0.742424011; progTable[174] = 0.340921998; progTable[175] = 0.507583976; progTable[176] = 1.0; progTable[177] = 1.0; progTable[178] = 0.303018004; progTable[179] = 0.265145004; progTable[180] = 0.159099996; progTable[181] = 0.530290008; progTable[182] = 0.66476202; progTable[183] = 0.0909150019; progTable[184] = 0.0; progTable[185] = 0.0; progTable[186] = 0.0; progTable[187] = 0.0; progTable[188] = 0.5;
+  progTable[189] = 0.0; progTable[190] = 0.757857978; progTable[191] = 0.409101009; progTable[192] = 0.431805998; progTable[193] = 0.507583976; progTable[194] = 0.893948019; progTable[195] = 0.0; progTable[196] = 0.280312985; progTable[197] = 1.0; progTable[198] = 1.0; progTable[199] = 0.151524007; progTable[200] = 0.265145004; progTable[201] = 0.159099996; progTable[202] = 0.530290008; progTable[203] = 0.66476202; progTable[204] = 0.0909150019; progTable[205] = 0.0; progTable[206] = 0.227271006; progTable[207] = 0.0; progTable[208] = 0.189398006; progTable[209] = 0.5;
+  progTable[210] = 0.0; progTable[211] = 0.757857978; progTable[212] = 0.856074989; progTable[213] = 0.189398006; progTable[214] = 0.507583976; progTable[215] = 0.893948019; progTable[216] = 0.0; progTable[217] = 0.030305; progTable[218] = 1.0; progTable[219] = 1.0; progTable[220] = 0.151524007; progTable[221] = 0.265145004; progTable[222] = 0.159099996; progTable[223] = 0.530290008; progTable[224] = 0.66476202; progTable[225] = 0.0909150019; progTable[226] = 0.0; progTable[227] = 0.530290008; progTable[228] = 0.810602009; progTable[229] = 0.0; progTable[230] = 0.5;
+  progTable[231] = 0.0; progTable[232] = 0.757857978; progTable[233] = 0.454542994; progTable[234] = 0.431805998; progTable[235] = 0.424237996; progTable[236] = 0.537889004; progTable[237] = 0.409101009; progTable[238] = 0.265145004; progTable[239] = 1.0; progTable[240] = 1.0; progTable[241] = 0.0; progTable[242] = 0.265145004; progTable[243] = 0.159099996; progTable[244] = 0.530290008; progTable[245] = 0.66476202; progTable[246] = 0.0909150019; progTable[247] = 0.0; progTable[248] = 0.303018004; progTable[249] = 0.0; progTable[250] = 0.0757469982; progTable[251] = 0.5;
+  progTable[252] = 0.758823991; progTable[253] = 0.568627; progTable[254] = 0.500464976; progTable[255] = 0.479999989; progTable[256] = 0.360000014; progTable[257] = 0.559238017; progTable[258] = 0.351828992; progTable[259] = 0.200000003; progTable[260] = 1.0; progTable[261] = 1.0; progTable[262] = 0.153925002; progTable[263] = 0.549534976; progTable[264] = 0.510899007; progTable[265] = 0.370297015; progTable[266] = 0.435000002; progTable[267] = 0.332033008; progTable[268] = 0.0; progTable[269] = 0.0; progTable[270] = 0.0; progTable[271] = 0.015137; progTable[272] = 0.545000017;
+  progTable[273] = 0.764706016; progTable[274] = 0.686275005; progTable[275] = 0.575465024; progTable[276] = 0.479999989; progTable[277] = 0.519999981; progTable[278] = 0.534237981; progTable[279] = 0.436829001; progTable[280] = 0.564999998; progTable[281] = 1.0; progTable[282] = 1.0; progTable[283] = 0.208924994; progTable[284] = 0.549534976; progTable[285] = 0.615899026; progTable[286] = 0.515296996; progTable[287] = 0.36500001; progTable[288] = 0.181566998; progTable[289] = 0.0; progTable[290] = 0.680000007; progTable[291] = 0.135000005; progTable[292] = 0.520137012; progTable[293] = 0.88499999;
+  progTable[294] = 0.758529007; progTable[295] = 0.42156899; progTable[296] = 0.585465014; progTable[297] = 0.479999989; progTable[298] = 0.230000004; progTable[299] = 0.559238017; progTable[300] = 0.411828995; progTable[301] = 0.460000008; progTable[302] = 1.0; progTable[303] = 1.0; progTable[304] = 0.208924994; progTable[305] = 0.549534976; progTable[306] = 0.515899003; progTable[307] = 0.515296996; progTable[308] = 0.264999986; progTable[309] = 0.58069998; progTable[310] = 0.0; progTable[311] = 0.0; progTable[312] = 0.0; progTable[313] = 0.015137; progTable[314] = 0.685000002;
+  progTable[315] = 0.758823991; progTable[316] = 0.392156988; progTable[317] = 0.56990701; progTable[318] = 0.88499999; progTable[319] = 0.37520501; progTable[320] = 0.424237996; progTable[321] = 0.216666996; progTable[322] = 0.523333013; progTable[323] = 1.0; progTable[324] = 1.0; progTable[325] = 0.495000005; progTable[326] = 0.544031978; progTable[327] = 0.536722004; progTable[328] = 0.573705971; progTable[329] = 0.364681005; progTable[330] = 0.00136700005; progTable[331] = 0.0; progTable[332] = 0.0; progTable[333] = 0.0; progTable[334] = 0.015137; progTable[335] = 0.764999986;
+  progTable[336] = 0.758823991; progTable[337] = 0.352941006; progTable[338] = 0.734906971; progTable[339] = 0.88499999; progTable[340] = 0.37520501; progTable[341] = 0.424237996; progTable[342] = 0.431667; progTable[343] = 0.518333018; progTable[344] = 1.0; progTable[345] = 1.0; progTable[346] = 0.192368999; progTable[347] = 0.544031978; progTable[348] = 0.536722004; progTable[349] = 0.578706026; progTable[350] = 0.72468102; progTable[351] = 0.190166995; progTable[352] = 0.0; progTable[353] = 0.0; progTable[354] = 0.0; progTable[355] = 0.015137; progTable[356] = 0.330000013;
+  progTable[357] = 0.758823991; progTable[358] = 0.57843101; progTable[359] = 0.574907005; progTable[360] = 0.88499999; progTable[361] = 0.285205007; progTable[362] = 0.424237996; progTable[363] = 0.166666999; progTable[364] = 0.333332986; progTable[365] = 1.0; progTable[366] = 1.0; progTable[367] = 0.227368996; progTable[368] = 0.544031978; progTable[369] = 0.431721985; progTable[370] = 0.578706026; progTable[371] = 0.614681005; progTable[372] = 0.190166995; progTable[373] = 0.0; progTable[374] = 0.0; progTable[375] = 0.0; progTable[376] = 0.015137; progTable[377] = 1.0;
+  progTable[378] = 0.759509981; progTable[379] = 0.470587999; progTable[380] = 0.650465012; progTable[381] = 0.86500001; progTable[382] = 0.289999992; progTable[383] = 0.424237996; progTable[384] = 0.251828998; progTable[385] = 0.36500001; progTable[386] = 1.0; progTable[387] = 1.0; progTable[388] = 0.243925005; progTable[389] = 0.549534976; progTable[390] = 0.69589901; progTable[391] = 0.370297015; progTable[392] = 0.595000029; progTable[393] = 0.560899973; progTable[394] = 0.0; progTable[395] = 0.0; progTable[396] = 0.0; progTable[397] = 0.015137; progTable[398] = 1.0;
+  progTable[399] = 0.757843018; progTable[400] = 0.42156899; progTable[401] = 0.690464973; progTable[402] = 0.88499999; progTable[403] = 0.0; progTable[404] = 0.424237996; progTable[405] = 0.411828995; progTable[406] = 0.504999995; progTable[407] = 1.0; progTable[408] = 1.0; progTable[409] = 0.203924999; progTable[410] = 0.204534993; progTable[411] = 0.590898991; progTable[412] = 0.595296979; progTable[413] = 0.790000021; progTable[414] = 0.190166995; progTable[415] = 0.0; progTable[416] = 0.0; progTable[417] = 0.0; progTable[418] = 0.015137; progTable[419] = 1.0;
+  progTable[420] = 0.758823991; progTable[421] = 0.382353008; progTable[422] = 0.606444001; progTable[423] = 0.88499999; progTable[424] = 0.546402991; progTable[425] = 0.424237996; progTable[426] = 0.541889012; progTable[427] = 0.437305987; progTable[428] = 1.0; progTable[429] = 1.0; progTable[430] = 0.203924999; progTable[431] = 0.438151002; progTable[432] = 0.590898991; progTable[433] = 0.595296979; progTable[434] = 0.394035012; progTable[435] = 0.524133027; progTable[436] = 0.0; progTable[437] = 0.0; progTable[438] = 0.0; progTable[439] = 0.015137; progTable[440] = 1.0;
+  progTable[441] = 0.758823991; progTable[442] = 0.529411972; progTable[443] = 0.557933986; progTable[444] = 0.88499999; progTable[445] = 0.278728008; progTable[446] = 0.424237996; progTable[447] = 0.31409499; progTable[448] = 0.406125009; progTable[449] = 1.0; progTable[450] = 1.0; progTable[451] = 0.203924999; progTable[452] = 0.59175998; progTable[453] = 0.394035012; progTable[454] = 0.595296979; progTable[455] = 0.291444987; progTable[456] = 0.524133027; progTable[457] = 0.0; progTable[458] = 0.0; progTable[459] = 0.0; progTable[460] = 0.015137; progTable[461] = 0.396676987;
+  progTable[462] = 0.758823991; progTable[463] = 0.450980008; progTable[464] = 0.541889012; progTable[465] = 0.88499999; progTable[466] = 0.281347007; progTable[467] = 0.424237996; progTable[468] = 0.5; progTable[469] = 0.568278015; progTable[470] = 1.0; progTable[471] = 1.0; progTable[472] = 0.333332986; progTable[473] = 0.438151002; progTable[474] = 0.588750005; progTable[475] = 0.672728002; progTable[476] = 0.517642975; progTable[477] = 0.524133027; progTable[478] = 0.0; progTable[479] = 0.0; progTable[480] = 0.0; progTable[481] = 0.015137; progTable[482] = 0.63507098;
+  progTable[483] = 0.0; progTable[484] = 0.342081994; progTable[485] = 0.704550028; progTable[486] = 0.606067002; progTable[487] = 0.727286994; progTable[488] = 0.522720993; progTable[489] = 0.371226996; progTable[490] = 0.848475993; progTable[491] = 1.0; progTable[492] = 1.0; progTable[493] = 0.492415994; progTable[494] = 0.409101009; progTable[495] = 0.585223019; progTable[496] = 0.515151978; progTable[497] = 0.426144987; progTable[498] = 0.545457006; progTable[499] = 0.0; progTable[500] = 0.0; progTable[501] = 0.0; progTable[502] = 0.0; progTable[503] = 0.5;
+  progTable[504] = 0.697857022; progTable[505] = 0.556236982; progTable[506] = 0.365671992; progTable[507] = 0.0; progTable[508] = 0.0; progTable[509] = 0.0; progTable[510] = 0.134327993; progTable[511] = 0.537313998; progTable[512] = 1.0; progTable[513] = 0.388060004; progTable[514] = 0.186566994; progTable[515] = 0.126865998; progTable[516] = 0.425372988; progTable[517] = 1.0; progTable[518] = 0.75; progTable[519] = 0.0; progTable[520] = 0.0; progTable[521] = 0.0; progTable[522] = 0.0; progTable[523] = 0.0; progTable[524] = 0.5;
+  progTable[525] = 0.697857022; progTable[526] = 0.591732979; progTable[527] = 0.462686986; progTable[528] = 0.0; progTable[529] = 0.0671639964; progTable[530] = 0.0; progTable[531] = 0.410448015; progTable[532] = 0.276118994; progTable[533] = 1.0; progTable[534] = 0.0895520002; progTable[535] = 0.126865998; progTable[536] = 0.432835996; progTable[537] = 0.106343001; progTable[538] = 1.0; progTable[539] = 0.75; progTable[540] = 0.0; progTable[541] = 0.0; progTable[542] = 0.0; progTable[543] = 0.0; progTable[544] = 0.0; progTable[545] = 0.5;
+  progTable[546] = 0.757857978; progTable[547] = 0.443354994; progTable[548] = 0.156716004; progTable[549] = 0.559701979; progTable[550] = 0.104478002; progTable[551] = 0.798506975; progTable[552] = 0.156716004; progTable[553] = 0.977612019; progTable[554] = 1.0; progTable[555] = 0.58209002; progTable[556] = 0.79104501; progTable[557] = 0.276118994; progTable[558] = 0.554104984; progTable[559] = 1.0; progTable[560] = 0.75; progTable[561] = 0.0; progTable[562] = 0.0; progTable[563] = 0.0; progTable[564] = 0.0; progTable[565] = 0.0; progTable[566] = 0.5;
+  progTable[567] = 0.757857978; progTable[568] = 0.591732979; progTable[569] = 0.440297991; progTable[570] = 0.738806009; progTable[571] = 0.126865998; progTable[572] = 0.5; progTable[573] = 0.694029987; progTable[574] = 1.0; progTable[575] = 1.0; progTable[576] = 0.253731012; progTable[577] = 0.179104; progTable[578] = 0.895521998; progTable[579] = 0.0; progTable[580] = 0.768657029; progTable[581] = 0.430970013; progTable[582] = 0.0; progTable[583] = 0.0; progTable[584] = 0.0; progTable[585] = 0.0; progTable[586] = 0.0; progTable[587] = 0.5;
+  progTable[588] = 0.757857978; progTable[589] = 0.533762991; progTable[590] = 0.522387981; progTable[591] = 0.380596995; progTable[592] = 0.253731012; progTable[593] = 0.335821003; progTable[594] = 0.537312984; progTable[595] = 0.731342971; progTable[596] = 1.0; progTable[597] = 0.899999976; progTable[598] = 0.335821003; progTable[599] = 0.492536992; progTable[600] = 0.26305899; progTable[601] = 0.899999976; progTable[602] = 0.75; progTable[603] = 0.0; progTable[604] = 0.0; progTable[605] = 0.0; progTable[606] = 0.0; progTable[607] = 0.0; progTable[608] = 0.5;
+  progTable[609] = 0.522871017; progTable[610] = 0.683615983; progTable[611] = 0.641790986; progTable[612] = 0.462686986; progTable[613] = 0.253731012; progTable[614] = 0.335821003; progTable[615] = 0.440297991; progTable[616] = 0.5; progTable[617] = 1.0; progTable[618] = 0.492536992; progTable[619] = 0.29104501; progTable[620] = 0.100000001; progTable[621] = 0.593284011; progTable[622] = 0.899999976; progTable[623] = 0.75; progTable[624] = 0.0; progTable[625] = 0.0; progTable[626] = 0.0; progTable[627] = 0.0; progTable[628] = 0.0; progTable[629] = 0.5;
+  progTable[630] = 0.727240026; progTable[631] = 0.462020993; progTable[632] = 0.492536992; progTable[633] = 0.5; progTable[634] = 0.194030002; progTable[635] = 0.298507005; progTable[636] = 0.477611989; progTable[637] = 0.664179027; progTable[638] = 1.0; progTable[639] = 0.899999976; progTable[640] = 0.611940026; progTable[641] = 0.388060004; progTable[642] = 0.134329006; progTable[643] = 0.902984977; progTable[644] = 0.190298006; progTable[645] = 0.0; progTable[646] = 0.0; progTable[647] = 0.0; progTable[648] = 0.0; progTable[649] = 0.0; progTable[650] = 0.5;
+  progTable[651] = 0.757857978; progTable[652] = 0.757857978; progTable[653] = 0.560594022; progTable[654] = 0.446974009; progTable[655] = 0.856074989; progTable[656] = 0.5; progTable[657] = 0.5; progTable[658] = 0.77272898; progTable[659] = 1.0; progTable[660] = 1.0; progTable[661] = 0.0; progTable[662] = 0.818171024; progTable[663] = 0.0; progTable[664] = 0.719686985; progTable[665] = 0.0; progTable[666] = 0.628772974; progTable[667] = 0.0; progTable[668] = 0.0; progTable[669] = 0.0; progTable[670] = 0.0; progTable[671] = 0.5;
+  progTable[672] = 0.0; progTable[673] = 0.757857978; progTable[674] = 0.310617; progTable[675] = 0.82577002; progTable[676] = 0.674245; progTable[677] = 0.439406008; progTable[678] = 0.575761974; progTable[679] = 1.0; progTable[680] = 1.0; progTable[681] = 1.0; progTable[682] = 0.0; progTable[683] = 0.100000001; progTable[684] = 0.75; progTable[685] = 0.969694972; progTable[686] = 0.0; progTable[687] = 0.583330989; progTable[688] = 0.0; progTable[689] = 0.0; progTable[690] = 0.0; progTable[691] = 0.0; progTable[692] = 0.5;
+  progTable[693] = 0.289333999; progTable[694] = 0.757857978; progTable[695] = 0.401502013; progTable[696] = 0.5; progTable[697] = 0.0; progTable[698] = 0.5; progTable[699] = 0.893948019; progTable[700] = 1.0; progTable[701] = 1.0; progTable[702] = 0.106051996; progTable[703] = 0.212134004; progTable[704] = 0.545457006; progTable[705] = 0.0; progTable[706] = 0.899999976; progTable[707] = 0.494309008; progTable[708] = 0.628772974; progTable[709] = 0.0; progTable[710] = 0.0; progTable[711] = 0.0; progTable[712] = 0.0; progTable[713] = 0.5;
+  progTable[714] = 0.757857978; progTable[715] = 0.757857978; progTable[716] = 0.340921998; progTable[717] = 0.5; progTable[718] = 0.303018004; progTable[719] = 0.5; progTable[720] = 0.696982026; progTable[721] = 1.0; progTable[722] = 1.0; progTable[723] = 1.0; progTable[724] = 0.227271006; progTable[725] = 0.100000001; progTable[726] = 0.75; progTable[727] = 0.899999976; progTable[728] = 0.75; progTable[729] = 0.727286994; progTable[730] = 0.0; progTable[731] = 0.0; progTable[732] = 0.0; progTable[733] = 0.0; progTable[734] = 0.5;
+  progTable[735] = 0.757857978; progTable[736] = 0.757857978; progTable[737] = 0.613636017; progTable[738] = 0.310617; progTable[739] = 0.174229994; progTable[740] = 0.5; progTable[741] = 0.651508987; progTable[742] = 0.840906978; progTable[743] = 1.0; progTable[744] = 0.0; progTable[745] = 0.0; progTable[746] = 0.0; progTable[747] = 0.75; progTable[748] = 0.899999976; progTable[749] = 0.75; progTable[750] = 0.280312985; progTable[751] = 0.0; progTable[752] = 0.0; progTable[753] = 0.0; progTable[754] = 0.0; progTable[755] = 0.5;
+  progTable[756] = 0.757857978; progTable[757] = 0.757857978; progTable[758] = 0.598497987; progTable[759] = 0.348491013; progTable[760] = 0.840906978; progTable[761] = 0.5; progTable[762] = 0.0; progTable[763] = 0.803034008; progTable[764] = 1.0; progTable[765] = 1.0; progTable[766] = 0.204534993; progTable[767] = 0.100000001; progTable[768] = 0.75; progTable[769] = 0.757561028; progTable[770] = 0.249991998; progTable[771] = 0.583330989; progTable[772] = 0.0; progTable[773] = 0.0; progTable[774] = 0.0; progTable[775] = 0.0; progTable[776] = 0.5;
+  progTable[777] = 0.757857978; progTable[778] = 0.654543996; progTable[779] = 0.742424011; progTable[780] = 0.499985009; progTable[781] = 0.499985009; progTable[782] = 0.50001502; progTable[783] = 0.325755; progTable[784] = 1.0; progTable[785] = 1.0; progTable[786] = 1.0; progTable[787] = 0.212134004; progTable[788] = 0.100000001; progTable[789] = 0.75; progTable[790] = 0.840906978; progTable[791] = 0.244315997; progTable[792] = 0.916653991; progTable[793] = 0.0; progTable[794] = 0.0; progTable[795] = 0.0; progTable[796] = 0.0; progTable[797] = 0.5;
+  progTable[798] = 0.601966977; progTable[799] = 0.757857978; progTable[800] = 0.333323002; progTable[801] = 0.522720993; progTable[802] = 0.757561028; progTable[803] = 0.5; progTable[804] = 0.378796011; progTable[805] = 0.606067002; progTable[806] = 1.0; progTable[807] = 1.0; progTable[808] = 0.174229994; progTable[809] = 0.100000001; progTable[810] = 0.75; progTable[811] = 0.899999976; progTable[812] = 0.75; progTable[813] = 1.0; progTable[814] = 0.0; progTable[815] = 0.0; progTable[816] = 0.0; progTable[817] = 0.0; progTable[818] = 0.5;
+  progTable[819] = 0.668433011; progTable[820] = 0.757857978; progTable[821] = 0.166661993; progTable[822] = 0.499985009; progTable[823] = 0.499985009; progTable[824] = 0.5; progTable[825] = 0.674245; progTable[826] = 0.537889004; progTable[827] = 1.0; progTable[828] = 0.106051996; progTable[829] = 0.143924996; progTable[830] = 0.100000001; progTable[831] = 0.75; progTable[832] = 0.899999976; progTable[833] = 0.75; progTable[834] = 0.0; progTable[835] = 0.0; progTable[836] = 0.0; progTable[837] = 0.0; progTable[838] = 0.0; progTable[839] = 0.5;
+  progTable[840] = 0.757857978; progTable[841] = 0.757857978; progTable[842] = 0.696982026; progTable[843] = 0.696982026; progTable[844] = 0.128787994; progTable[845] = 0.613636017; progTable[846] = 0.77272898; progTable[847] = 0.659078002; progTable[848] = 1.0; progTable[849] = 1.0; progTable[850] = 0.174229994; progTable[851] = 0.674245; progTable[852] = 0.488631994; progTable[853] = 0.899999976; progTable[854] = 0.75; progTable[855] = 0.401502013; progTable[856] = 0.0; progTable[857] = 0.0; progTable[858] = 0.0; progTable[859] = 0.0; progTable[860] = 0.5;
+  progTable[861] = 0.757857978; progTable[862] = 0.757857978; progTable[863] = 0.265145004; progTable[864] = 0.234840006; progTable[865] = 0.598497987; progTable[866] = 0.803034008; progTable[867] = 0.598497987; progTable[868] = 0.280312985; progTable[869] = 1.0; progTable[870] = 1.0; progTable[871] = 0.0; progTable[872] = 0.499985009; progTable[873] = 0.75; progTable[874] = 0.499985009; progTable[875] = 0.75; progTable[876] = 0.0; progTable[877] = 0.0; progTable[878] = 0.0; progTable[879] = 0.0; progTable[880] = 0.0; progTable[881] = 0.5;
+  progTable[882] = 0.654543996; progTable[883] = 0.757857978; progTable[884] = 0.242439002; progTable[885] = 0.5; progTable[886] = 0.363628; progTable[887] = 0.727286994; progTable[888] = 0.886349022; progTable[889] = 0.212134004; progTable[890] = 1.0; progTable[891] = 0.704550028; progTable[892] = 0.280312985; progTable[893] = 0.100000001; progTable[894] = 0.75; progTable[895] = 0.82577002; progTable[896] = 0.471579999; progTable[897] = 0.727286994; progTable[898] = 0.0; progTable[899] = 0.0; progTable[900] = 0.0; progTable[901] = 0.0; progTable[902] = 0.5;
+  progTable[903] = 0.757857978; progTable[904] = 0.565361023; progTable[905] = 0.401502013; progTable[906] = 0.348491013; progTable[907] = 0.628772974; progTable[908] = 0.507583976; progTable[909] = 0.303018004; progTable[910] = 0.181829005; progTable[911] = 1.0; progTable[912] = 0.0; progTable[913] = 0.0; progTable[914] = 0.0; progTable[915] = 0.244315997; progTable[916] = 0.82577002; progTable[917] = 0.482955992; progTable[918] = 0.204534993; progTable[919] = 0.0; progTable[920] = 0.0; progTable[921] = 0.0; progTable[922] = 0.0; progTable[923] = 0.5;
+  progTable[924] = 0.711713016; progTable[925] = 0.186417997; progTable[926] = 0.560594022; progTable[927] = 0.568193972; progTable[928] = 0.378796011; progTable[929] = 0.727286994; progTable[930] = 0.651508987; progTable[931] = 0.348491013; progTable[932] = 1.0; progTable[933] = 1.0; progTable[934] = 0.204534993; progTable[935] = 0.100000001; progTable[936] = 0.75; progTable[937] = 0.899999976; progTable[938] = 0.75; progTable[939] = 0.704550028; progTable[940] = 0.0; progTable[941] = 0.0; progTable[942] = 0.0; progTable[943] = 0.0; progTable[944] = 0.5;
+  progTable[945] = 0.757857978; progTable[946] = 0.757857978; progTable[947] = 0.68938297; progTable[948] = 0.598497987; progTable[949] = 0.439406008; progTable[950] = 0.681814015; progTable[951] = 0.439406008; progTable[952] = 0.757561028; progTable[953] = 1.0; progTable[954] = 1.0; progTable[955] = 0.204534993; progTable[956] = 0.333323002; progTable[957] = 0.488631994; progTable[958] = 0.899999976; progTable[959] = 0.619327009; progTable[960] = 0.560594022; progTable[961] = 0.0; progTable[962] = 0.0; progTable[963] = 0.0; progTable[964] = 0.0; progTable[965] = 0.5;
+  progTable[966] = 0.711713016; progTable[967] = 0.757857978; progTable[968] = 0.469709992; progTable[969] = 0.439406008; progTable[970] = 0.757561028; progTable[971] = 0.439406008; progTable[972] = 0.0; progTable[973] = 0.106051996; progTable[974] = 1.0; progTable[975] = 0.856074989; progTable[976] = 0.0; progTable[977] = 0.100000001; progTable[978] = 0.75; progTable[979] = 0.899999976; progTable[980] = 0.75; progTable[981] = 0.749992013; progTable[982] = 0.0; progTable[983] = 0.0; progTable[984] = 0.0; progTable[985] = 0.0; progTable[986] = 0.5;
+  progTable[987] = 0.0; progTable[988] = 0.54864198; progTable[989] = 0.616870999; progTable[990] = 0.5; progTable[991] = 0.590898991; progTable[992] = 0.655843019; progTable[993] = 0.331126004; progTable[994] = 0.986968994; progTable[995] = 1.0; progTable[996] = 0.980499029; progTable[997] = 0.253212005; progTable[998] = 0.207800999; progTable[999] = 0.496757001; progTable[1000] = 0.727256; progTable[1001] = 0.672086; progTable[1002] = 0.350627005; progTable[1003] = 0.0; progTable[1004] = 0.0; progTable[1005] = 0.0; progTable[1006] = 0.0; progTable[1007] = 0.5;
+  progTable[1008] = 0.757857978; progTable[1009] = 0.460880011; progTable[1010] = 0.889999986; progTable[1011] = 0.5; progTable[1012] = 0.540000021; progTable[1013] = 0.5; progTable[1014] = 0.540000021; progTable[1015] = 0.720000029; progTable[1016] = 0.600000024; progTable[1017] = 1.0; progTable[1018] = 0.0; progTable[1019] = 0.100000001; progTable[1020] = 0.75; progTable[1021] = 0.870000005; progTable[1022] = 0.441666991; progTable[1023] = 0.230000004; progTable[1024] = 0.0; progTable[1025] = 0.0; progTable[1026] = 0.659731984; progTable[1027] = 0.750335991; progTable[1028] = 1.0;
+  progTable[1029] = 0.757857978; progTable[1030] = 0.37982899; progTable[1031] = 0.889999986; progTable[1032] = 0.5; progTable[1033] = 0.540000021; progTable[1034] = 0.5; progTable[1035] = 0.569999993; progTable[1036] = 0.639999986; progTable[1037] = 0.600000024; progTable[1038] = 1.0; progTable[1039] = 0.0; progTable[1040] = 0.100000001; progTable[1041] = 0.75; progTable[1042] = 0.870000005; progTable[1043] = 0.441666991; progTable[1044] = 0.379999995; progTable[1045] = 0.0; progTable[1046] = 0.0; progTable[1047] = 0.659731984; progTable[1048] = 0.750335991; progTable[1049] = 1.0;
+  progTable[1050] = 0.678560019; progTable[1051] = 0.487066001; progTable[1052] = 0.460000008; progTable[1053] = 0.5; progTable[1054] = 0.540000021; progTable[1055] = 0.5; progTable[1056] = 0.540000021; progTable[1057] = 0.370000005; progTable[1058] = 0.600000024; progTable[1059] = 1.0; progTable[1060] = 0.0; progTable[1061] = 0.100000001; progTable[1062] = 0.75; progTable[1063] = 0.870000005; progTable[1064] = 0.441666991; progTable[1065] = 0.230000004; progTable[1066] = 0.0; progTable[1067] = 0.0; progTable[1068] = 0.0; progTable[1069] = 0.330201; progTable[1070] = 1.0;
+  progTable[1071] = 0.176470995; progTable[1072] = 0.823529005; progTable[1073] = 0.223167002; progTable[1074] = 0.582404017; progTable[1075] = 0.803222001; progTable[1076] = 0.76761198; progTable[1077] = 1.0; progTable[1078] = 0.39824301; progTable[1079] = 0.600000024; progTable[1080] = 0.0; progTable[1081] = 0.405333012; progTable[1082] = 0.188245997; progTable[1083] = 0.620263994; progTable[1084] = 0.727989018; progTable[1085] = 0.991515994; progTable[1086] = 0.332033008; progTable[1087] = 0.0; progTable[1088] = 0.0; progTable[1089] = 0.0; progTable[1090] = 0.0; progTable[1091] = 0.706607997;
+  progTable[1092] = 0.176470995; progTable[1093] = 0.823529005; progTable[1094] = 0.298287988; progTable[1095] = 0.437305987; progTable[1096] = 0.120264001; progTable[1097] = 0.166666999; progTable[1098] = 0.833333015; progTable[1099] = 0.256094992; progTable[1100] = 0.599985003; progTable[1101] = 0.0; progTable[1102] = 0.378129005; progTable[1103] = 0.211462006; progTable[1104] = 0.464953989; progTable[1105] = 0.120811999; progTable[1106] = 0.652540028; progTable[1107] = 0.160899997; progTable[1108] = 0.0; progTable[1109] = 0.491515994; progTable[1110] = 0.653420985; progTable[1111] = 0.0849340037; progTable[1112] = 0.278032005;
+  progTable[1113] = 0.49019599; progTable[1114] = 0.666666985; progTable[1115] = 0.783071995; progTable[1116] = 0.389833987; progTable[1117] = 0.666666985; progTable[1118] = 0.652540028; progTable[1119] = 0.805204988; progTable[1120] = 0.677268028; progTable[1121] = 0.600000024; progTable[1122] = 0.721967995; progTable[1123] = 0.0; progTable[1124] = 0.40823999; progTable[1125] = 0.744583011; progTable[1126] = 0.699899018; progTable[1127] = 0.679135025; progTable[1128] = 0.00973299984; progTable[1129] = 0.0; progTable[1130] = 0.0; progTable[1131] = 0.0; progTable[1132] = 0.0; progTable[1133] = 0.0541509986;
+  progTable[1134] = 0.49019599; progTable[1135] = 0.666666985; progTable[1136] = 0.929283023; progTable[1137] = 0.389833987; progTable[1138] = 0.666666985; progTable[1139] = 0.652540028; progTable[1140] = 0.868378997; progTable[1141] = 0.283349007; progTable[1142] = 0.600000024; progTable[1143] = 0.750443995; progTable[1144] = 0.385318995; progTable[1145] = 0.40823999; progTable[1146] = 0.744583011; progTable[1147] = 0.699899018; progTable[1148] = 0.679135025; progTable[1149] = 0.181566998; progTable[1150] = 0.0; progTable[1151] = 0.273539007; progTable[1152] = 0.348464996; progTable[1153] = 0.385318995; progTable[1154] = 0.875222027;
+  progTable[1155] = 0.460783988; progTable[1156] = 0.882353008; progTable[1157] = 0.269059002; progTable[1158] = 0.5; progTable[1159] = 0.759321988; progTable[1160] = 0.673094988; progTable[1161] = 0.833333015; progTable[1162] = 0.840647995; progTable[1163] = 0.600266993; progTable[1164] = 0.843430996; progTable[1165] = 0.286929995; progTable[1166] = 0.204833001; progTable[1167] = 0.776832998; progTable[1168] = 0.777523994; progTable[1169] = 0.818201005; progTable[1170] = 0.883333027; progTable[1171] = 0.0; progTable[1172] = 0.0309849996; progTable[1173] = 0.0; progTable[1174] = 0.0; progTable[1175] = 0.562694013;
+  progTable[1176] = 0.313726008; progTable[1177] = 0.803921998; progTable[1178] = 0.175887004; progTable[1179] = 0.368378997; progTable[1180] = 0.89082998; progTable[1181] = 0.750930011; progTable[1182] = 0.870400012; progTable[1183] = 0.678444028; progTable[1184] = 0.600266993; progTable[1185] = 0.843430996; progTable[1186] = 0.431721985; progTable[1187] = 0.118538; progTable[1188] = 0.90161097; progTable[1189] = 0.708554983; progTable[1190] = 0.964954019; progTable[1191] = 0.883333027; progTable[1192] = 0.0; progTable[1193] = 0.0309849996; progTable[1194] = 0.0; progTable[1195] = 0.0; progTable[1196] = 0.248190001;
+  progTable[1197] = 0.0; progTable[1198] = 1.0; progTable[1199] = 0.308481991; progTable[1200] = 0.5; progTable[1201] = 0.833333015; progTable[1202] = 0.5; progTable[1203] = 0.925092995; progTable[1204] = 0.646516979; progTable[1205] = 0.600000024; progTable[1206] = 0.0; progTable[1207] = 0.467253; progTable[1208] = 0.100000001; progTable[1209] = 0.658182979; progTable[1210] = 0.568278015; progTable[1211] = 0.833333015; progTable[1212] = 0.567833006; progTable[1213] = 0.0; progTable[1214] = 0.623080015; progTable[1215] = 0.0; progTable[1216] = 0.0; progTable[1217] = 0.584263027;
+  progTable[1218] = 0.431373; progTable[1219] = 1.0; progTable[1220] = 0.281347007; progTable[1221] = 0.5; progTable[1222] = 0.911249995; progTable[1223] = 0.576133013; progTable[1224] = 0.682958007; progTable[1225] = 0.695427001; progTable[1226] = 0.600000024; progTable[1227] = 0.731576025; progTable[1228] = 0.259321988; progTable[1229] = 0.100000001; progTable[1230] = 0.469888985; progTable[1231] = 0.899999976; progTable[1232] = 0.521149993; progTable[1233] = 0.663733006; progTable[1234] = 0.0; progTable[1235] = 0.0; progTable[1236] = 0.875222027; progTable[1237] = 0.379736006; progTable[1238] = 0.701712012;
+  progTable[1239] = 0.0; progTable[1240] = 0.757857978; progTable[1241] = 0.310617; progTable[1242] = 0.5; progTable[1243] = 0.5; progTable[1244] = 0.5; progTable[1245] = 0.5; progTable[1246] = 0.06061; progTable[1247] = 1.0; progTable[1248] = 1.0; progTable[1249] = 0.446974009; progTable[1250] = 0.100000001; progTable[1251] = 0.75; progTable[1252] = 0.899999976; progTable[1253] = 0.75; progTable[1254] = 0.0; progTable[1255] = 0.0; progTable[1256] = 0.0; progTable[1257] = 0.0; progTable[1258] = 0.0; progTable[1259] = 0.5;
+  progTable[1260] = 0.758823991; progTable[1261] = 0.843137026; progTable[1262] = 0.230000004; progTable[1263] = 0.829999983; progTable[1264] = 0.533627987; progTable[1265] = 0.307287008; progTable[1266] = 0.460000008; progTable[1267] = 0.122134; progTable[1268] = 0.439999998; progTable[1269] = 0.439999998; progTable[1270] = 0.694095016; progTable[1271] = 0.689999998; progTable[1272] = 1.0; progTable[1273] = 0.285769999; progTable[1274] = 0.441579998; progTable[1275] = 0.332033008; progTable[1276] = 0.0; progTable[1277] = 0.889999986; progTable[1278] = 0.0; progTable[1279] = 0.153905004; progTable[1280] = 0.75;
+  progTable[1281] = 0.758823991; progTable[1282] = 0.843137026; progTable[1283] = 0.529999971; progTable[1284] = 0.579999983; progTable[1285] = 0.479999989; progTable[1286] = 0.467287004; progTable[1287] = 0.49000001; progTable[1288] = 1.0; progTable[1289] = 0.0; progTable[1290] = 0.800000012; progTable[1291] = 0.544857025; progTable[1292] = 0.469999999; progTable[1293] = 0.0; progTable[1294] = 0.755770028; progTable[1295] = 0.781579971; progTable[1296] = 0.492366999; progTable[1297] = 0.0; progTable[1298] = 0.893333018; progTable[1299] = 0.0; progTable[1300] = 0.0766670033; progTable[1301] = 0.0;
+  progTable[1302] = 0.745097995; progTable[1303] = 0.901961029; progTable[1304] = 0.170000002; progTable[1305] = 1.0; progTable[1306] = 0.0; progTable[1307] = 0.830170989; progTable[1308] = 0.782590985; progTable[1309] = 0.0; progTable[1310] = 0.119999997; progTable[1311] = 0.0; progTable[1312] = 0.839999974; progTable[1313] = 0.620000005; progTable[1314] = 0.0; progTable[1315] = 0.513069987; progTable[1316] = 0.697960019; progTable[1317] = 0.89873302; progTable[1318] = 0.438520014; progTable[1319] = 0.730000019; progTable[1320] = 0.0599999987; progTable[1321] = 0.300000012; progTable[1322] = 0.670000017;
+  progTable[1323] = 0.756862998; progTable[1324] = 0.411765009; progTable[1325] = 0.389999986; progTable[1326] = 0.349999994; progTable[1327] = 1.0; progTable[1328] = 0.839999974; progTable[1329] = 1.0; progTable[1330] = 0.245000005; progTable[1331] = 0.370000005; progTable[1332] = 0.74000001; progTable[1333] = 0.553332984; progTable[1334] = 0.310000002; progTable[1335] = 0.0; progTable[1336] = 1.0; progTable[1337] = 0.0; progTable[1338] = 0.0366999991; progTable[1339] = 0.0; progTable[1340] = 0.769999981; progTable[1341] = 0.0199999996; progTable[1342] = 0.0; progTable[1343] = 0.349999994;
+  progTable[1344] = 0.745097995; progTable[1345] = 0.901961029; progTable[1346] = 0.419999987; progTable[1347] = 1.0; progTable[1348] = 0.0; progTable[1349] = 0.830170989; progTable[1350] = 0.782590985; progTable[1351] = 0.349999994; progTable[1352] = 0.311129987; progTable[1353] = 0.797839999; progTable[1354] = 0.939999998; progTable[1355] = 0.540000021; progTable[1356] = 0.0; progTable[1357] = 0.513069987; progTable[1358] = 0.697960019; progTable[1359] = 0.211133003; progTable[1360] = 0.438520014; progTable[1361] = 1.0; progTable[1362] = 0.74000001; progTable[1363] = 0.0599999987; progTable[1364] = 0.620000005;
+  progTable[1365] = 0.758823991; progTable[1366] = 0.843137026; progTable[1367] = 0.230000004; progTable[1368] = 0.829999983; progTable[1369] = 0.533627987; progTable[1370] = 0.307287008; progTable[1371] = 0.460000008; progTable[1372] = 0.122134; progTable[1373] = 0.439999998; progTable[1374] = 0.439999998; progTable[1375] = 0.677944005; progTable[1376] = 0.689999998; progTable[1377] = 1.0; progTable[1378] = 0.285769999; progTable[1379] = 0.441579998; progTable[1380] = 0.332033008; progTable[1381] = 0.0; progTable[1382] = 0.889999986; progTable[1383] = 0.0; progTable[1384] = 0.150000006; progTable[1385] = 0.75;
+  progTable[1386] = 0.758823991; progTable[1387] = 0.843137026; progTable[1388] = 0.50999999; progTable[1389] = 0.550000012; progTable[1390] = 0.699999988; progTable[1391] = 0.847286999; progTable[1392] = 0.689999998; progTable[1393] = 1.0; progTable[1394] = 0.0; progTable[1395] = 0.660000026; progTable[1396] = 0.0; progTable[1397] = 0.330000013; progTable[1398] = 0.0; progTable[1399] = 0.730000019; progTable[1400] = 0.920000017; progTable[1401] = 0.0110999998; progTable[1402] = 0.0; progTable[1403] = 0.370000005; progTable[1404] = 0.100000001; progTable[1405] = 0.109999999; progTable[1406] = 0.0799999982;
+  progTable[1407] = 0.758823991; progTable[1408] = 0.843137026; progTable[1409] = 0.230000004; progTable[1410] = 0.829999983; progTable[1411] = 0.533627987; progTable[1412] = 0.307287008; progTable[1413] = 0.460000008; progTable[1414] = 0.122134; progTable[1415] = 0.439999998; progTable[1416] = 0.439999998; progTable[1417] = 0.667944014; progTable[1418] = 0.689999998; progTable[1419] = 1.0; progTable[1420] = 0.285769999; progTable[1421] = 0.441579998; progTable[1422] = 0.332033008; progTable[1423] = 0.0; progTable[1424] = 0.889999986; progTable[1425] = 0.0; progTable[1426] = 0.129999995; progTable[1427] = 0.75;
+  progTable[1428] = 0.758823991; progTable[1429] = 0.843137026; progTable[1430] = 0.310000002; progTable[1431] = 0.829999983; progTable[1432] = 0.779999971; progTable[1433] = 0.819999993; progTable[1434] = 0.0; progTable[1435] = 0.610000014; progTable[1436] = 0.0799999982; progTable[1437] = 0.449999988; progTable[1438] = 0.419999987; progTable[1439] = 0.150000006; progTable[1440] = 0.730000019; progTable[1441] = 0.680000007; progTable[1442] = 0.74000001; progTable[1443] = 0.0110999998; progTable[1444] = 0.0; progTable[1445] = 1.0; progTable[1446] = 0.0933329985; progTable[1447] = 0.0500000007; progTable[1448] = 0.879999995;
+  progTable[1449] = 0.758823991; progTable[1450] = 0.843137026; progTable[1451] = 0.230000004; progTable[1452] = 0.829999983; progTable[1453] = 0.533627987; progTable[1454] = 0.307287008; progTable[1455] = 0.460000008; progTable[1456] = 0.122134; progTable[1457] = 0.439999998; progTable[1458] = 0.439999998; progTable[1459] = 0.651277006; progTable[1460] = 0.689999998; progTable[1461] = 1.0; progTable[1462] = 0.285769999; progTable[1463] = 0.441579998; progTable[1464] = 0.332033008; progTable[1465] = 0.0; progTable[1466] = 0.889999986; progTable[1467] = 0.0; progTable[1468] = 0.136666998; progTable[1469] = 0.75;
+  progTable[1470] = 0.0; progTable[1471] = 0.558824003; progTable[1472] = 0.0; progTable[1473] = 0.588773012; progTable[1474] = 1.0; progTable[1475] = 0.439999998; progTable[1476] = 1.0; progTable[1477] = 1.0; progTable[1478] = 0.0900000036; progTable[1479] = 1.0; progTable[1480] = 0.0; progTable[1481] = 0.930000007; progTable[1482] = 0.819999993; progTable[1483] = 1.0; progTable[1484] = 0.870000005; progTable[1485] = 0.118267; progTable[1486] = 0.0; progTable[1487] = 0.689999998; progTable[1488] = 0.0; progTable[1489] = 0.0; progTable[1490] = 0.270000011;
+  progTable[1491] = 0.725489974; progTable[1492] = 0.757857978; progTable[1493] = 1.0; progTable[1494] = 0.74000001; progTable[1495] = 0.0; progTable[1496] = 1.0; progTable[1497] = 0.189999998; progTable[1498] = 0.5; progTable[1499] = 1.0; progTable[1500] = 1.0; progTable[1501] = 0.560000002; progTable[1502] = 0.610000014; progTable[1503] = 0.0; progTable[1504] = 0.33028999; progTable[1505] = 0.579999983; progTable[1506] = 0.154633; progTable[1507] = 0.0; progTable[1508] = 0.0; progTable[1509] = 0.0; progTable[1510] = 0.106051996; progTable[1511] = 1.0;
+  progTable[1512] = 0.0; progTable[1513] = 0.725489974; progTable[1514] = 0.310000002; progTable[1515] = 0.768773019; progTable[1516] = 0.0; progTable[1517] = 0.419999987; progTable[1518] = 0.0; progTable[1519] = 0.50999999; progTable[1520] = 0.540000021; progTable[1521] = 0.0; progTable[1522] = 0.0; progTable[1523] = 1.0; progTable[1524] = 0.589999974; progTable[1525] = 1.0; progTable[1526] = 0.680000007; progTable[1527] = 0.820867002; progTable[1528] = 0.0; progTable[1529] = 0.419999987; progTable[1530] = 0.280000001; progTable[1531] = 0.319999993; progTable[1532] = 0.519999981;
+  progTable[1533] = 0.757857978; progTable[1534] = 0.668433011; progTable[1535] = 0.378796011; progTable[1536] = 0.5; progTable[1537] = 0.0; progTable[1538] = 0.515151978; progTable[1539] = 0.340921998; progTable[1540] = 0.462110996; progTable[1541] = 1.0; progTable[1542] = 0.757561028; progTable[1543] = 0.0; progTable[1544] = 0.100000001; progTable[1545] = 0.75; progTable[1546] = 0.924252987; progTable[1547] = 0.75; progTable[1548] = 0.0; progTable[1549] = 0.0; progTable[1550] = 0.0; progTable[1551] = 0.0; progTable[1552] = 0.0; progTable[1553] = 0.5;
+  progTable[1554] = 0.757857978; progTable[1555] = 0.736575007; progTable[1556] = 0.432990015; progTable[1557] = 0.5; progTable[1558] = 0.0; progTable[1559] = 0.329896986; progTable[1560] = 0.391752988; progTable[1561] = 0.103092998; progTable[1562] = 1.0; progTable[1563] = 0.757561028; progTable[1564] = 0.0; progTable[1565] = 0.216495007; progTable[1566] = 0.286082; progTable[1567] = 0.924252987; progTable[1568] = 0.75; progTable[1569] = 0.0; progTable[1570] = 0.0; progTable[1571] = 0.505155027; progTable[1572] = 0.0; progTable[1573] = 0.0515459999; progTable[1574] = 0.5;
+  progTable[1575] = 0.715888023; progTable[1576] = 0.453844994; progTable[1577] = 0.57731998; progTable[1578] = 0.5; progTable[1579] = 0.5; progTable[1580] = 0.5; progTable[1581] = 0.422679991; progTable[1582] = 0.443298995; progTable[1583] = 1.0; progTable[1584] = 0.731958985; progTable[1585] = 0.567009985; progTable[1586] = 0.100000001; progTable[1587] = 0.75; progTable[1588] = 0.899999976; progTable[1589] = 0.75; progTable[1590] = 0.0; progTable[1591] = 0.360825002; progTable[1592] = 0.391752988; progTable[1593] = 0.216495007; progTable[1594] = 1.0; progTable[1595] = 0.5;
+  progTable[1596] = 0.657253027; progTable[1597] = 0.351209998; progTable[1598] = 0.608246982; progTable[1599] = 0.5; progTable[1600] = 0.422679991; progTable[1601] = 0.515464008; progTable[1602] = 0.247422993; progTable[1603] = 0.515464008; progTable[1604] = 1.0; progTable[1605] = 0.899999976; progTable[1606] = 0.0; progTable[1607] = 0.100000001; progTable[1608] = 0.75; progTable[1609] = 0.899999976; progTable[1610] = 0.75; progTable[1611] = 0.0; progTable[1612] = 0.0; progTable[1613] = 0.0; progTable[1614] = 0.0; progTable[1615] = 0.0; progTable[1616] = 0.5;
+  progTable[1617] = 0.715888023; progTable[1618] = 0.31338799; progTable[1619] = 0.556701005; progTable[1620] = 0.5; progTable[1621] = 0.628866017; progTable[1622] = 0.546392024; progTable[1623] = 0.350515008; progTable[1624] = 0.505155027; progTable[1625] = 1.0; progTable[1626] = 0.907216012; progTable[1627] = 0.268041015; progTable[1628] = 0.100000001; progTable[1629] = 0.440721989; progTable[1630] = 0.896906972; progTable[1631] = 0.657217026; progTable[1632] = 0.0; progTable[1633] = 0.0; progTable[1634] = 0.0; progTable[1635] = 0.0; progTable[1636] = 0.0; progTable[1637] = 0.5;
+  progTable[1638] = 0.0; progTable[1639] = 0.757857978; progTable[1640] = 0.590898991; progTable[1641] = 0.5; progTable[1642] = 0.5; progTable[1643] = 0.5; progTable[1644] = 0.5; progTable[1645] = 0.621204019; progTable[1646] = 1.0; progTable[1647] = 0.899999976; progTable[1648] = 0.0; progTable[1649] = 0.100000001; progTable[1650] = 0.75; progTable[1651] = 0.899999976; progTable[1652] = 0.75; progTable[1653] = 0.0; progTable[1654] = 0.0; progTable[1655] = 0.0; progTable[1656] = 0.0; progTable[1657] = 0.0; progTable[1658] = 0.5;
+  progTable[1659] = 0.0; progTable[1660] = 0.757857978; progTable[1661] = 0.5; progTable[1662] = 0.5; progTable[1663] = 0.5; progTable[1664] = 0.5; progTable[1665] = 0.335521013; progTable[1666] = 0.5; progTable[1667] = 1.0; progTable[1668] = 1.0; progTable[1669] = 0.0; progTable[1670] = 0.100000001; progTable[1671] = 0.518088996; progTable[1672] = 0.651326001; progTable[1673] = 0.75; progTable[1674] = 0.506577015; progTable[1675] = 0.0; progTable[1676] = 0.0; progTable[1677] = 0.0; progTable[1678] = 0.0; progTable[1679] = 0.5;
+  progTable[1680] = 0.0; progTable[1681] = 0.757857978; progTable[1682] = 0.5; progTable[1683] = 0.5; progTable[1684] = 0.5; progTable[1685] = 0.736838996; progTable[1686] = 0.335521013; progTable[1687] = 0.381572992; progTable[1688] = 1.0; progTable[1689] = 1.0; progTable[1690] = 0.111850001; progTable[1691] = 0.100000001; progTable[1692] = 0.518088996; progTable[1693] = 0.651326001; progTable[1694] = 0.75; progTable[1695] = 0.506577015; progTable[1696] = 0.0; progTable[1697] = 0.0; progTable[1698] = 0.0; progTable[1699] = 0.0; progTable[1700] = 0.5;
+  progTable[1701] = 0.0; progTable[1702] = 0.757857978; progTable[1703] = 0.5; progTable[1704] = 0.5; progTable[1705] = 0.5; progTable[1706] = 0.736838996; progTable[1707] = 0.335521013; progTable[1708] = 0.381572992; progTable[1709] = 1.0; progTable[1710] = 1.0; progTable[1711] = 0.111850001; progTable[1712] = 0.100000001; progTable[1713] = 0.518088996; progTable[1714] = 0.730277002; progTable[1715] = 0.567438006; progTable[1716] = 0.506577015; progTable[1717] = 0.0; progTable[1718] = 0.0; progTable[1719] = 0.0; progTable[1720] = 0.0; progTable[1721] = 0.5;
+  progTable[1722] = 0.0; progTable[1723] = 0.757857978; progTable[1724] = 0.5; progTable[1725] = 0.269722998; progTable[1726] = 0.789483011; progTable[1727] = 0.664479017; progTable[1728] = 0.84868902; progTable[1729] = 0.118412003; progTable[1730] = 1.0; progTable[1731] = 1.0; progTable[1732] = 0.473677993; progTable[1733] = 0.28946799; progTable[1734] = 0.0937530026; progTable[1735] = 0.677632987; progTable[1736] = 0.0690789968; progTable[1737] = 0.335521013; progTable[1738] = 0.0; progTable[1739] = 0.0; progTable[1740] = 0.0; progTable[1741] = 0.0; progTable[1742] = 0.5;
+  progTable[1743] = 0.0; progTable[1744] = 0.757857978; progTable[1745] = 0.671041012; progTable[1746] = 0.5; progTable[1747] = 0.5; progTable[1748] = 0.5; progTable[1749] = 0.335521013; progTable[1750] = 0.50001502; progTable[1751] = 1.0; progTable[1752] = 1.0; progTable[1753] = 0.28946799; progTable[1754] = 0.100000001; progTable[1755] = 0.518088996; progTable[1756] = 0.651326001; progTable[1757] = 0.75; progTable[1758] = 0.506577015; progTable[1759] = 0.0; progTable[1760] = 0.0; progTable[1761] = 0.0; progTable[1762] = 0.0; progTable[1763] = 0.5;
+  progTable[1764] = 0.0; progTable[1765] = 0.757857978; progTable[1766] = 0.743430972; progTable[1767] = 0.5; progTable[1768] = 0.763145983; progTable[1769] = 0.388164997; progTable[1770] = 0.565783024; progTable[1771] = 0.874996006; progTable[1772] = 1.0; progTable[1773] = 1.0; progTable[1774] = 0.28946799; progTable[1775] = 0.177617997; progTable[1776] = 0.414472014; progTable[1777] = 0.651326001; progTable[1778] = 0.241775006; progTable[1779] = 0.0855130032; progTable[1780] = 0.0; progTable[1781] = 0.0; progTable[1782] = 0.0; progTable[1783] = 0.0; progTable[1784] = 0.5;
+  progTable[1785] = 0.0; progTable[1786] = 0.439291; progTable[1787] = 0.802636981; progTable[1788] = 0.486831009; progTable[1789] = 0.809198022; progTable[1790] = 0.388164997; progTable[1791] = 0.421063989; progTable[1792] = 0.986846983; progTable[1793] = 1.0; progTable[1794] = 1.0; progTable[1795] = 0.28946799; progTable[1796] = 0.0789510012; progTable[1797] = 0.414472014; progTable[1798] = 0.651326001; progTable[1799] = 0.241775006; progTable[1800] = 0.0855130032; progTable[1801] = 0.0; progTable[1802] = 0.0; progTable[1803] = 0.0; progTable[1804] = 0.0; progTable[1805] = 0.5;
+  progTable[1806] = 0.0; progTable[1807] = 0.757857978; progTable[1808] = 0.585528016; progTable[1809] = 0.5; progTable[1810] = 0.585528016; progTable[1811] = 0.736838996; progTable[1812] = 0.361826986; progTable[1813] = 0.164463997; progTable[1814] = 1.0; progTable[1815] = 1.0; progTable[1816] = 0.0; progTable[1817] = 0.100000001; progTable[1818] = 0.424337; progTable[1819] = 0.671041012; progTable[1820] = 0.597033978; progTable[1821] = 0.0; progTable[1822] = 0.0; progTable[1823] = 0.0; progTable[1824] = 0.0; progTable[1825] = 0.0; progTable[1826] = 0.5;
+  progTable[1827] = 0.0; progTable[1828] = 0.757857978; progTable[1829] = 0.282907009; progTable[1830] = 0.269722998; progTable[1831] = 0.789483011; progTable[1832] = 0.328958988; progTable[1833] = 0.71053201; progTable[1834] = 0.105258003; progTable[1835] = 1.0; progTable[1836] = 1.0; progTable[1837] = 0.111850001; progTable[1838] = 0.28946799; progTable[1839] = 0.0937530026; progTable[1840] = 0.776329994; progTable[1841] = 0.28617999; progTable[1842] = 0.335521013; progTable[1843] = 0.0; progTable[1844] = 0.0; progTable[1845] = 0.0; progTable[1846] = 0.0; progTable[1847] = 0.5;
+  progTable[1848] = 0.0; progTable[1849] = 0.757857978; progTable[1850] = 0.736838996; progTable[1851] = 0.473677993; progTable[1852] = 0.506577015; progTable[1853] = 0.467115998; progTable[1854] = 0.86184299; progTable[1855] = 0.138156995; progTable[1856] = 1.0; progTable[1857] = 1.0; progTable[1858] = 0.0; progTable[1859] = 0.28946799; progTable[1860] = 0.444090009; progTable[1861] = 0.776329994; progTable[1862] = 0.429280996; progTable[1863] = 1.0; progTable[1864] = 0.0; progTable[1865] = 0.677632987; progTable[1866] = 0.0; progTable[1867] = 0.0; progTable[1868] = 0.5;
+);
+
+// Float32 emulation
+
+function f32(x) local(t) ( t = x * 536870913; t - (t - x); );
+
+function f32bits(f) local(e, m) (
+  f <= 0 ? 0 : (
+    e = floor(log(f) / log(2));
+    pow(2, e) > f ? e -= 1;
+    pow(2, e + 1) <= f ? e += 1;
+    m = (f / pow(2, e) - 1) * 8388608;
+    (e + 127) * 8388608 + floor(m + 0.5);
+  );
+);
+
+function bitsf32(b) local(e, m) (
+  e = floor(b / 8388608);
+  m = b - e * 8388608;
+  (1 + m / 8388608) * pow(2, e - 127);
+);
+
+// 32-bit integer helpers, exact in doubles (bitwise operators only on 16-bit halves)
+
+function hi16(a) ( floor(a / 65536); );
+function lo16(a) ( a - floor(a / 65536) * 65536; );
+function mod32(a) ( a - floor(a / 4294967296) * 4294967296; );
+function xor32(a, b) ( ((hi16(a) ~ hi16(b)) * 65536) + (lo16(a) ~ lo16(b)); );
+function and32(a, b) ( ((hi16(a) & hi16(b)) * 65536) + (lo16(a) & lo16(b)); );
+function shr32(a, k) ( floor(a / pow(2, k)); );
+function shl32(a, k) local(m) ( m = pow(2, 32 - k); (a - floor(a / m) * m) * pow(2, k); );
+function mul32(a, b) local(ah, al, h) (
+  ah = hi16(a); al = lo16(a);
+  h = ah * b; h = h - floor(h / 65536) * 65536;
+  mod32((h * 65536) + (al * b));
+);
+
+// Mersenne Twister with the original's extra seeding mix
+
+function mtInit(seed) local(i, x) (
+  mtBase[0] = seed;
+  i = 1; loop(623, mtBase[i] = mul32(mtBase[i - 1], 69069); i += 1);
+  x = 373737;
+  i = 1;
+  loop(623,
+    mtBase[i] = xor32(mtBase[i], x);
+    x = mod32(mul32(x, 5531) + 81547);
+    x = xor32(x, xor32(shl32(x, 19), shr32(x, 9)));
+    i += 1;
+  );
+  mtIndex = 624;
+);
+
+function mtNext() local(k, y, hb, lb) (
+  mtIndex >= 624 ? (
+    k = 0;
+    loop(624,
+      hb = mtBase[k] >= 2147483648 ? 2147483648 : 0;
+      lb = mtBase[(k + 1) % 624];
+      lb = lb - floor(lb / 2147483648) * 2147483648;
+      y = hb + lb;
+      mtBase[k] = xor32(xor32(mtBase[(k + 397) % 624], floor(y / 2)), (y - floor(y / 2) * 2) > 0.5 ? 2567483615 : 0);
+      k += 1;
+    );
+    mtIndex = 0;
+  );
+  y = mtBase[mtIndex]; mtIndex += 1;
+  y = xor32(y, shr32(y, 11));
+  y = xor32(y, and32(shl32(y, 7), 2636928640));
+  y = xor32(y, and32(shl32(y, 15), 4022730752));
+  y = xor32(y, shr32(y, 18));
+  y;
+);
+
+function mulHi(u, tot) local(ua, ub, q, rr) (
+  ua = hi16(u) * tot; ub = lo16(u) * tot;
+  q = floor(ua / 65536); rr = ua - q * 65536;
+  q + floor(((rr * 65536) + ub) / 4294967296);
+);
+
+function isPrime(n) local(i, ok) (
+  n < 2 ? 0 : (
+    ok = 1; i = 2;
+    while (ok && i * i <= n) ( n - floor(n / i) * i === 0 ? ok = 0; i += 1; );
+    ok;
+  );
+);
+
+// Parameter mappings
+
+function par(i) ( paramBase[i]; );
+function ampOf(v) ( 2 * pow(v, 2.5); );
+function dryOf() ( ampOf(par(0)); );
+function wetOf() ( ampOf(par(1)); );
+function timeOf(v) ( 0.1 * pow(200, v); );
+function multOf(v) ( 0.1 * pow(40, v); );
+function warp(f) ( tan((3.141592 * min(f, 0.49 * srate)) / srate); );
+
+function shapeOf(a, b) local(gm, gb, x) (
+  abs(a - b) < tiny12 ? 1 : (
+    gm = exp(a); gb = exp(b); x = exp(-2 * sqrt(a * b));
+    sqrt(((gm * gm) - x) / (x - (gb * gb)));
+  );
+);
+
+function section(t, rr, ap) local(az, a0) (
+  az = rr * ap; a0 = 1 + ap * t;
+  sb0 = (1 + az * t) / a0; sb1 = (az * t - 1) / a0; sa1 = (ap * t - 1) / a0;
+);
+
+function shelfDesign(low, fc, gainDb) local(g, t, rr, nz, np, kk, a0) (
+  g = pow(10, gainDb / 20); t = warp(fc); rr = sqrt(g);
+  nz = low ? t * rr : t / rr; np = low ? t / rr : t * rr; kk = low ? 1 : g;
+  a0 = 1 + np;
+  sb0 = (kk * (1 + nz)) / a0; sb1 = (kk * (nz - 1)) / a0; sa1 = (np - 1) / a0;
+);
+
+// Generic linear ramp (rebuild fades, hold input)
+
+function rampTo(t, steps) instance(value, step, target, left) (
+  target = t; step = (t - value) / steps; left = steps;
+);
+function rampRun() instance(value, step, target, left) (
+  left > 0 ? ( left -= 1; left === 0 ? value = target : value += step; );
+);
+
+// Output shelf ramp on raw float32 bits
+
+shelfK = bitsf32(1065353233);
+
+function shelfDerive() instance(b0, b1, b2, s0, s1, s2) (
+  s0 = bitsf32(b0);
+  s1 = f32(shelfK - bitsf32(b1));
+  s2 = f32(bitsf32(b2) - shelfK);
+);
+function shelfSet(c0, c1, c2, n, jump) instance(b0, b1, b2, t0, t1, t2, d0, d1, d2, left, ready) local(n0, n1, n2) (
+  n0 = f32bits(f32(c0));
+  n1 = f32bits(f32(shelfK - f32(c1)));
+  n2 = f32bits(f32(f32(c2) + shelfK));
+  (ready && !jump && n0 === t0 && n1 === t1 && n2 === t2) ? 0 : (
+    t0 = n0; t1 = n1; t2 = n2;
+    (jump || !ready) ? (
+      b0 = t0; b1 = t1; b2 = t2; left = 0; ready = 1;
+      this.shelfDerive();
+    ) : (
+      d0 = (t0 - b0) / n; d0 = d0 < 0 ? ceil(d0) : floor(d0);
+      d1 = (t1 - b1) / n; d1 = d1 < 0 ? ceil(d1) : floor(d1);
+      d2 = (t2 - b2) / n; d2 = d2 < 0 ? ceil(d2) : floor(d2);
+      left = n;
+    );
+  );
+);
+function shelfTick() instance(b0, b1, b2, d0, d1, d2, left) (
+  left > 0 ? ( b0 += d0; b1 += d1; b2 += d2; left -= 1; this.shelfDerive(); );
+);
+function shelfJump() instance(b0, b1, b2, t0, t1, t2, left) (
+  b0 = t0; b1 = t1; b2 = t2; left = 0; this.shelfDerive();
+);
+function shelfRun(x, coef*) instance(v1) local(v, y) (
+  v = coef.s0 * x + coef.s1 * v1;
+  y = v + coef.s2 * v1;
+  v1 = v;
+  y;
+);
+
+// Network
+
+function networkShape() local(sv, pairs, sizeMs, length) (
+  sv = par(15);
+  shapeSeed = floor((1 - sv) * 3966889 + sv * 8334647);
+  pairs = 1 + floor(par(8) * 63 + 0.5);
+  shapeN = 2 * pairs;
+  sizeMs = f32(12 * pow(16, par(7)));
+  length = shapeN * sizeMs * srate * f32(0.001) + 0.5;
+  shapeTotal = max(floor(length), shapeN);
+  while (!isPrime(shapeTotal)) ( shapeTotal += 1; );
+);
+
+function networkChanged() (
+  networkShape();
+  nlines === 0 || shapeSeed !== builtSeed || shapeN !== builtN || shapeTotal !== builtTotal;
+);
+
+function rebuild() local(i, k, pp, dup, j, key, g, rec, o, sd, th, ga, gb, base) (
+  networkShape();
+  builtSeed = shapeSeed; builtN = shapeN; builtTotal = shapeTotal;
+  mtInit(shapeSeed);
+  i = 0;
+  loop(shapeN,
+    dup = 1;
+    while (dup) (
+      pp = mulHi(mtNext(), shapeTotal);
+      dup = 0; j = 0;
+      loop(i, posArr[j] === pp ? dup = 1; j += 1);
+    );
+    posArr[i] = pp;
+    i += 1;
+  );
+  i = 0; loop(shapeN, ordArr[i] = i; i += 1);
+  i = 1;
+  loop(shapeN - 1,
+    key = ordArr[i]; j = i - 1;
+    while (j >= 0 && posArr[ordArr[j]] > posArr[key]) ( ordArr[j + 1] = ordArr[j]; j -= 1; );
+    ordArr[j + 1] = key;
+    i += 1;
+  );
+  nlines = shapeN;
+  k = 0;
+  loop(nlines,
+    rec = lineBase + ordArr[k] * lineStride;
+    memset(rec, 0, lineStride);
+    rec[F_NEXT] = ordArr[(k + 1) % nlines];
+    k += 1;
+  );
+  g = 4 * sqrt(shapeTotal / (floor(nlines / 2) * srate));
+  base = dbuf;
+  i = 0;
+  loop(nlines,
+    rec = lineBase + i * lineStride;
+    o = rec[F_NEXT];
+    pp = posArr[o] - posArr[i];
+    pp < 0 ? pp += shapeTotal;
+    rec[F_LEN] = pp;
+    rec[F_BASE] = base;
+    memset(base, 0, pp);
+    base += pp;
+    sd = o % 2;
+    rec[F_SIDE] = sd;
+    rec[F_SIGN] = (sd === 0 ? 1 : -1) * ((floor(o / 2) % 2) === 0 ? 1 : -1);
+    th = (((mtNext() / 4294967295) - 0.5) * $pi) / 8;
+    ga = (1 - sd) * g; gb = sd * g;
+    rec[F_TAPL] = (cos(th) * ga - sin(th) * gb) / sqrt(nlines);
+    rec[F_TAPR] = (sin(th) * ga + cos(th) * gb) / sqrt(nlines);
+    rec[F_SLOT] = 1; rec[F_SLOT + 3] = 1;
+    rec[F_LG] = 1; rec[F_HG] = 1;
+    i += 1;
+  );
+  memset(vArr, 0, nlines);
+  networkDirty = 0;
+  coefDirty = 1;
+  netIn.value = 0; netOut.value = 0;
+  holdIn.value = holdIn.target = par(16) >= 0.5 ? 0 : 1;
+  holdIn.left = 0;
+  netIn.rampTo(1, fadeInSteps);
+  netOut.rampTo(1, fadeInSteps);
+);
+
+function applySlots(rec) (
+  rec[F_LG] = rec[F_SLOT]; rec[F_LP] = rec[F_SLOT + 2]; rec[F_LZ] = rec[F_SLOT + 2] - rec[F_SLOT + 1];
+  rec[F_HG] = rec[F_SLOT + 3]; rec[F_HP] = rec[F_SLOT + 5]; rec[F_HZ] = rec[F_SLOT + 5] - rec[F_SLOT + 4];
+);
+
+function guardStability(rec) local(gl, pl, zl, gh, ph, zh, dc, ny, k) (
+  gl = rec[F_SLOT]; pl = rec[F_SLOT + 2]; zl = rec[F_SLOT + 2] - rec[F_SLOT + 1];
+  gh = rec[F_SLOT + 3]; ph = rec[F_SLOT + 5]; zh = rec[F_SLOT + 5] - rec[F_SLOT + 4];
+  dc = abs((((gl * (1 - zl)) / (1 - pl)) * gh * (1 - zh)) / (1 - ph));
+  ny = abs((((gl * (1 + zl)) / (1 + pl)) * gh * (1 + zh)) / (1 + ph));
+  (abs(pl) >= 1 || abs(ph) >= 1 || dc > 1.001 || ny > 1.001) ? (
+    k = 0; loop(6, rec[F_SLOT + k] = f32(rec[F_TGT + k]); k += 1);
+  );
+);
+
+function setDamping(rec, c0, c1, c2, c3, c4, c5) local(k, same, inv) (
+  dt0 = f32(c0); dt1 = f32(c2) + f32(-c1); dt2 = f32(c2);
+  dt3 = f32(c3); dt4 = f32(c5) + f32(-c4); dt5 = f32(c5);
+  !rec[F_READY] ? (
+    rec[F_READY] = 1;
+    rec[F_TGT] = dt0; rec[F_TGT + 1] = dt1; rec[F_TGT + 2] = dt2;
+    rec[F_TGT + 3] = dt3; rec[F_TGT + 4] = dt4; rec[F_TGT + 5] = dt5;
+    k = 0; loop(6, rec[F_SLOT + k] = f32(rec[F_TGT + k]); k += 1);
+    rec[F_RAMP] = 0;
+    applySlots(rec);
+  ) : (
+    same = (rec[F_TGT] === dt0) && (rec[F_TGT + 1] === dt1) && (rec[F_TGT + 2] === dt2) &&
+           (rec[F_TGT + 3] === dt3) && (rec[F_TGT + 4] === dt4) && (rec[F_TGT + 5] === dt5);
+    !same ? (
+      inv = f32(1 / rampSteps);
+      rec[F_TGT] = dt0; rec[F_TGT + 1] = dt1; rec[F_TGT + 2] = dt2;
+      rec[F_TGT + 3] = dt3; rec[F_TGT + 4] = dt4; rec[F_TGT + 5] = dt5;
+      k = 0; loop(6, rec[F_STEP + k] = f32((rec[F_TGT + k] - rec[F_SLOT + k]) * inv); k += 1);
+      rec[F_RAMP] = rampSteps;
+      anyRamp = 1;
+    );
+  );
+);
+
+function advanceRamps(m) local(i, rec, k, j) (
+  k = 0; while (k < m && netIn.left > 0) ( netIn.rampRun(); k += 1; );
+  k = 0; while (k < m && netOut.left > 0) ( netOut.rampRun(); k += 1; );
+  k = 0; while (k < m && holdIn.left > 0) ( holdIn.rampRun(); k += 1; );
+  i = 0;
+  loop(nlines,
+    rec = lineBase + i * lineStride;
+    rec[F_RAMP] > 0 ? (
+      k = min(m, rec[F_RAMP]);
+      j = 0; loop(6, rec[F_SLOT + j] = f32(rec[F_SLOT + j] + rec[F_STEP + j] * k); j += 1);
+      rec[F_RAMP] -= k;
+      rec[F_RAMP] === 0 ? guardStability(rec);
+      applySlots(rec);
+    );
+    i += 1;
+  );
+);
+
+function updateCoefficients() local(newHold, tsec, ml, mh, tl, th, td, i, rec, a, bl, bh, rl, rh, h,
+                                  c0, c1, c2, c3, c4, c5, w, lf, lg, hf, hg, l0, l1, l2, h0, h1, h2) (
+  newHold = par(16) >= 0.5;
+  !holdReady ? ( holdIn.value = holdIn.target = newHold ? 0 : 1; holdIn.left = 0; holdReady = 1; )
+  : (newHold !== holdFlag && !fading) ? holdIn.rampTo(newHold ? 0 : 1, fadeSteps);
+  holdFlag = newHold;
+  tsec = timeOf(par(2));
+  ml = multOf(par(4)); mh = multOf(par(6));
+  tl = warp(25 * pow(40, par(3)));
+  th = warp(500 * pow(44, par(5)));
+  td = warp(10 * pow(2000, par(20)));
+  apc = (1 - td) / (1 + td);
+  !fading ? (
+    i = 0;
+    loop(nlines,
+      rec = lineBase + i * lineStride;
+      holdFlag ? setDamping(rec, 1, 0, 0, 1, 0, 0) : (
+        a = ((-3 * log(10)) * (rec[F_LEN] + 1)) / (tsec * srate);
+        bl = a / ml; bh = a / mh;
+        rl = exp(bl - a); rh = exp(bh - a);
+        h = exp(a / 2);
+        section(tl, rl, shapeOf(a, bl)); c0 = sb0; c1 = sb1; c2 = sa1;
+        section(th, 1 / rh, 1 / shapeOf(a, bh)); c3 = sb0; c4 = sb1; c5 = sa1;
+        setDamping(rec, c0 * h, -c1 / c0, -c2, c3 * rh * h, -c4 / c3, -c5);
+      );
+      i += 1;
+    );
+  );
+  w = par(9);
+  widthA = sqrt((1 + w) / 2);
+  widthB = sqrt((1 - w) / 2);
+  lf = 25 * pow(240, par(11)); lg = -18 + 24 * par(12);
+  hf = 250 * pow(88, par(13)); hg = -18 + 24 * par(14);
+  shelfDesign(1, lf, lg); l0 = sb0; l1 = sb1; l2 = sa1;
+  shelfDesign(0, hf, hg); h0 = sb0; h1 = sb1; h2 = sa1;
+  lg === 0 ? shelfLo.shelfSet(1, 0, 0, shelfSteps, !outReady) : shelfLo.shelfSet(l0, -l2, l1 / l0, shelfSteps, !outReady);
+  hg === 0 ? shelfHi.shelfSet(1, 0, 0, shelfSteps, !outReady) : shelfHi.shelfSet(h0, -h2, h1 / h0, shelfSteps, !outReady);
+  outReady = 1;
+  gateExponent = 0.5 * par(17) * par(17);
+  gateAttack = 1 - pow(10, -2000 / ((10 + 1490 * par(18)) * srate));
+  gateRelease = 1 - pow(10, -2000 / ((10 + 1490 * par(19)) * srate));
+  preDelayExact = ((500 * par(10) * par(10)) * srate) / 1000;
+  preTarget = floor(preDelayExact);
+  !preReady ? ( preDelay = preTarget; preReady = 1; )
+  : (preFadeLeft === 0 && preTarget !== preDelay) ? ( preNew = preTarget; preFadeS = 0; preFadeLeft = preFadeSteps; );
+  cutoffSamples = tsec * max(1, max(ml, mh)) * srate;
+  coefDirty = 0;
+);
+
+function tick(xl, xr) local(rec, y, o, x, d, w, k, b, pp, lw, hw, n, live) (
+  oL = 0; oR = 0;
+  rec = lineBase; n = 0;
+  loop(nlines,
+    b = rec[F_BASE];
+    y = b[rec[F_POS]];
+    vArr[n] = y;
+    oL += rec[F_TAPL] * y;
+    oR += rec[F_TAPR] * y;
+    rec += lineStride; n += 1;
+  );
+  rec = lineBase; live = 0;
+  loop(nlines,
+    anyRamp ? (
+      rec[F_RAMP] > 0 ? (
+        k = 0; loop(6, rec[F_SLOT + k] = f32(rec[F_SLOT + k] + rec[F_STEP + k]); k += 1);
+        rec[F_RAMP] -= 1;
+        rec[F_RAMP] === 0 ? guardStability(rec) : ( live = 1; );
+        applySlots(rec);
+      );
+    );
+    o = rec[F_NEXT];
+    x = (rec[F_SIDE] ? xr : xl) + (vArr[o] + rec[F_SIGN] * vArr[o ~ 1]) * invSqrt2;
+    lw = rec[F_LW1];
+    w = rec[F_LG] * x + rec[F_LP] * lw;
+    d = w - rec[F_LZ] * lw;
+    rec[F_LW1] = w;
+    hw = rec[F_HW1];
+    w = rec[F_HG] * d + rec[F_HP] * hw;
+    d = w - rec[F_HZ] * hw;
+    rec[F_HW1] = w;
+    y = apc * d + rec[F_APS];
+    rec[F_APS] = apc * y - d;
+    b = rec[F_BASE];
+    pp = rec[F_POS];
+    b[pp] = y;
+    pp += 1; pp >= rec[F_LEN] ? pp = 0;
+    rec[F_POS] = pp;
+    rec += lineStride;
+  );
+  anyRamp ? anyRamp = live;
+);
+
+// Host-level state
+
+function readParams() local(i, v, old) (
+  sliderValue[0] = p0; sliderValue[1] = p1; sliderValue[2] = p2; sliderValue[3] = p3; sliderValue[4] = p4; sliderValue[5] = p5; sliderValue[6] = p6; sliderValue[7] = p7; sliderValue[8] = p8; sliderValue[9] = p9; sliderValue[10] = p10; sliderValue[11] = p11; sliderValue[12] = p12; sliderValue[13] = p13; sliderValue[14] = p14; sliderValue[15] = p15; sliderValue[16] = p16; sliderValue[17] = p17; sliderValue[18] = p18; sliderValue[19] = p19; sliderValue[20] = p20;
+  i = 0;
+  loop(21,
+    v = f32(sliderValue[i]);
+    old = paramBase[i];
+    paramBase[i] = v;
+    old !== v ? (
+      (i === 15 || i === 8 || i === 7) ? ( fading ? restartFade = 1; networkDirty = 1; );
+      coefDirty = 1;
+    );
+    i += 1;
+  );
+);
+
+function resume() local(i, rec) (
+  (networkDirty || fading) ? ( fading = 0; rebuild(); );
+  coefDirty ? updateCoefficients();
+  memset(preL, 0, preSize); memset(preR, 0, preSize);
+  preFadeLeft = 0;
+  timerNet = timerWet = -1;
+  dryGain = dryOf();
+  wetGain = wetOf() * widthA;
+  crossGain = wetOf() * widthB;
+  preDelay = preTarget;
+  shelfLo.shelfJump(); shelfHi.shelfJump();
+  par(16) < 0.5 ? (
+    memset(dbuf, 0, builtTotal);
+    i = 0;
+    loop(nlines, rec = lineBase + i * lineStride; rec[F_APS] = 0; rec[F_LW1] = 0; rec[F_HW1] = 0; i += 1);
+  );
+  started = 1;
+);
+
+function blockPrologue() (
+  (networkDirty && !fading && !networkChanged()) ? networkDirty = 0;
+  (fading && restartFade) ? (
+    netIn.rampTo(0, fadeSteps); netOut.rampTo(0, fadeSteps); countdown = fadeSteps;
+  );
+  restartFade = 0;
+  (networkDirty && !fading) ? (
+    (nlines === 0 || !started) ? rebuild() : par(16) < 0.5 ? (
+      netIn.rampTo(0, fadeSteps); netOut.rampTo(0, fadeSteps); countdown = fadeSteps; fading = 1;
+    );
+  );
+  started = 1;
+  coefDirty ? updateCoefficients();
+  dryTarget = dryOf();
+  wetTarget = wetOf();
+);
+
+function inputActive(fifoStart, m) local(k, ix, sa, sb, act, orHi, orLo, bits) (
+  act = 0; orHi = 0; orLo = 0; k = 0;
+  while (k < m && !act) (
+    ix = fifoStart + k; ix -= floor(ix / 128) * 128;
+    sa = abs(inFifoL[ix]); sb = abs(inFifoR[ix]);
+    (sa >= silenceThreshold || sb >= silenceThreshold) ? act = 1 : (
+      sa >= floatMin ? ( bits = f32bits(sa); orHi |= hi16(bits); orLo |= lo16(bits); );
+      sb >= floatMin ? ( bits = f32bits(sb); orHi |= hi16(bits); orLo |= lo16(bits); );
+    );
+    k += 1;
+  );
+  act || ((orHi * 65536) + orLo) >= 841731191;
+);
+
+function processChunk(fifoStart, m) local(k, ix, l, r, runWet, runNet, gl, gr, pl, pr, dl, dr, mask, gn, go, fs32, xl, xr) (
+  !holdFlag ? (
+    timerNet -= m / cutoffSamples;
+    timerWet -= m / (cutoffSamples + preDelayExact);
+  );
+  inputActive(fifoStart, m) ? ( timerNet = 1; timerWet = 1; );
+  runWet = timerWet > 0;
+  runNet = runWet && timerNet > 0;
+  k = 0;
+  runNet ? (
+    loop(m,
+      ix = fifoStart + k; ix -= floor(ix / 128) * 128;
+      netIn.rampRun(); netOut.rampRun(); holdIn.rampRun();
+      xl = inFifoL[ix] * netIn.value * holdIn.value;
+      xr = inFifoR[ix] * netIn.value * holdIn.value;
+      tick(xl, xr);
+      scrL[k] = oL * netOut.value;
+      scrR[k] = oR * netOut.value;
+      k += 1;
+    );
+  ) : (
+    advanceRamps(m);
+    memset(scrL, 0, m); memset(scrR, 0, m);
+  );
+  mask = preSize - 1;
+  k = 0;
+  loop(m,
+    ix = fifoStart + k; ix -= floor(ix / 128) * 128;
+    l = inFifoL[ix]; r = inFifoR[ix];
+    gl = 1; gr = 1;
+    !runWet ? ( gateL = 0; gateR = 0; ) : (
+      pl = l * l; pr = r * r;
+      gateL += (pl > gateL ? gateAttack : gateRelease) * (pl - gateL);
+      gateR += (pr > gateR ? gateAttack : gateRelease) * (pr - gateR);
+    );
+    gateExponent > 0 ? (
+      gl = pow(min(1, gateL + tiny30), gateExponent);
+      gr = pow(min(1, gateR + tiny30), gateExponent);
+    );
+    dl = 0; dr = 0;
+    !runWet ? (
+      preFadeLeft > 0 ? ( preFadeLeft = 0; preDelay = preNew; );
+      preTarget !== preDelay ? preDelay = preTarget;
+      shelfLo.shelfTick(); shelfHi.shelfTick();
+      outFifoL[ix] = 0; outFifoR[ix] = 0;
+    ) : (
+      preL[prePos] = gl * scrL[k];
+      preR[prePos] = gr * scrR[k];
+      dl = preL[(prePos - preDelay) & mask];
+      dr = preR[(prePos - preDelay) & mask];
+      preFadeLeft > 0 ? (
+        fs32 = f32(preFadeS);
+        gn = sqrt(fs32); go = sqrt(f32(1 - fs32));
+        dl = gn * preL[(prePos - preNew) & mask] + go * dl;
+        dr = gn * preR[(prePos - preNew) & mask] + go * dr;
+        preFadeS = f32(f32(preFadeS) + f32(1 / preFadeSteps));
+        preFadeLeft -= 1;
+        preFadeLeft === 0 ? (
+          preDelay = preNew;
+          preTarget !== preDelay ? ( preNew = preTarget; preFadeS = 0; preFadeLeft = preFadeSteps; );
+        );
+      );
+      prePos = (prePos + 1) & mask;
+      shelfLo.shelfTick(); shelfHi.shelfTick();
+      dl = shelfLoL.shelfRun(dl, shelfLo); dl = shelfHiL.shelfRun(dl, shelfHi);
+      dr = shelfLoR.shelfRun(dr, shelfLo); dr = shelfHiR.shelfRun(dr, shelfHi);
+      dryGain += smooth * (dryTarget - dryGain);
+      wetGain += smooth * ((wetTarget * widthA) - wetGain);
+      crossGain += smooth * ((wetTarget * widthB) - crossGain);
+      outFifoL[ix] = dryGain * l + wetGain * dl + crossGain * dr;
+      outFifoR[ix] = dryGain * r + wetGain * dr + crossGain * dl;
+    );
+    k += 1;
+  );
+  (fading && !holdFlag) ? (
+    countdown -= m;
+    countdown <= 0 ? ( fading = 0; rebuild(); coefDirty ? updateCoefficients(); );
+  );
+);
+
+// Initialisation (construction + resume)
+
+pdc_delay = 64;
+pdc_bot_ch = 0;
+pdc_top_ch = 2;
+smooth = 1 - pow(10, -200 / srate);
+rampSteps = max(1, floor(0.02 * srate + 0.5) - 1);
+fadeSteps = floor(0.02 * srate + 0.5);
+fadeInSteps = fadeSteps;
+shelfSteps = max(1, floor(srate * 0.023));
+preFadeSteps = 1 - ceil(25 * srate * -0.001);
+silenceThreshold = bitsf32(841731191);
+loadTable();
+nlines = 0; fading = 0; started = 0; holdReady = 0; outReady = 0; preReady = 0; holdFlag = 0;
+restartFade = 0; countdown = 0; prePos = 0; gateL = 0; gateR = 0;
+networkDirty = 1; coefDirty = 1;
+  sliderValue[0] = p0; sliderValue[1] = p1; sliderValue[2] = p2; sliderValue[3] = p3; sliderValue[4] = p4; sliderValue[5] = p5; sliderValue[6] = p6; sliderValue[7] = p7; sliderValue[8] = p8; sliderValue[9] = p9; sliderValue[10] = p10; sliderValue[11] = p11; sliderValue[12] = p12; sliderValue[13] = p13; sliderValue[14] = p14; sliderValue[15] = p15; sliderValue[16] = p16; sliderValue[17] = p17; sliderValue[18] = p18; sliderValue[19] = p19; sliderValue[20] = p20;
+gi = 0; loop(21, paramBase[gi] = f32(sliderValue[gi]); gi += 1);
+lastProg = prog;
+resume();
+absPos = 0;
+
+function hostSlider() (
+  pdc_delay = 64;
+  pdc_bot_ch = 0;
+  pdc_top_ch = 2;
+  prog !== lastProg ? (
+    lastProg = prog;
+    gbase = progTable + floor(prog) * 21;
+    lockDW < 0.5 ? ( p0 = gbase[0]; p1 = gbase[1]; ); p2 = gbase[2]; p3 = gbase[3]; p4 = gbase[4]; p5 = gbase[5]; p6 = gbase[6]; p7 = gbase[7]; p8 = gbase[8]; p9 = gbase[9]; p10 = gbase[10]; p11 = gbase[11]; p12 = gbase[12]; p13 = gbase[13]; p14 = gbase[14]; p15 = gbase[15]; p16 = gbase[16]; p17 = gbase[17]; p18 = gbase[18]; p19 = gbase[19]; p20 = gbase[20];
+    sliderchange(-1);
+  );
+  readParams();
+);
+
+// GUI
+
+G_MEM = 12000000;
+TTO = G_MEM; TTN = G_MEM + 4; TTW = G_MEM + 8; TTY0 = G_MEM + 12; TTY1 = G_MEM + 16;
+TTE = G_MEM + 32; TTX = TTE + 16384; TTD = TTX + 2048; TTC = TTD + 2048;
+GKX = TTC + 4096; GKY = GKX + 64; GKR = GKY + 64; GKC = GKR + 64; GKL = GKC + 64;
+GPA = GKL + 64; GFL = GPA + 2048; GCV = GFL + 2048; GCS = GCV + 1024; GVC = GCS + 128;
+GPS = GVC + 128; GPO = GPS + 2048; GPL = GPO + 2048;
+TTK = 0;
+function ttedge(a, b, c, d) ( TTE[TTK] = a; TTE[TTK + 1] = b; TTE[TTK + 2] = c; TTE[TTK + 3] = d; TTK += 4; );
+
+function gtitle_data() (
+  TTO[0] = 0; TTN[0] = 439; TTW[0] = 3.505; TTY0[0] = -0.013; TTY1[0] = 0.725;
+  ttedge(-0.034, 0, -0.038, 0.006); ttedge(-0.038, 0.006, -0.034, 0.012); ttedge(-0.034, 0.012, -0.0054, 0.0189); ttedge(-0.0054, 0.0189, 0.0285, 0.0395); ttedge(0.0285, 0.0395, 0.0649, 0.0764); ttedge(0.0649, 0.0764, 0.101, 0.132);
+  ttedge(0.101, 0.132, 0.382, 0.634); ttedge(0.382, 0.634, 0.3915, 0.637); ttedge(0.3915, 0.637, 0.4, 0.633); ttedge(0.4, 0.633, 0.502, 0.084); ttedge(0.502, 0.084, 0.512, 0.041); ttedge(0.512, 0.041, 0.53, 0.0185);
+  ttedge(0.53, 0.0185, 0.5465, 0.0136); ttedge(0.5465, 0.0136, 0.57, 0.012); ttedge(0.57, 0.012, 0.574, 0.006); ttedge(0.574, 0.006, 0.57, 0); ttedge(0.57, 0, 0.519, 0.002); ttedge(0.519, 0.002, 0.462, 0.004);
+  ttedge(0.462, 0.004, 0.408, 0.002); ttedge(0.408, 0.002, 0.359, 0); ttedge(0.359, 0, 0.355, 0.006); ttedge(0.355, 0.006, 0.359, 0.012); ttedge(0.359, 0.012, 0.3926, 0.0158); ttedge(0.3926, 0.0158, 0.4115, 0.027);
+  ttedge(0.4115, 0.027, 0.4181, 0.0488); ttedge(0.4181, 0.0488, 0.415, 0.084); ttedge(0.415, 0.084, 0.333, 0.523); ttedge(0.333, 0.523, 0.379, 0.583); ttedge(0.379, 0.583, 0.13, 0.13); ttedge(0.13, 0.13, 0.1106, 0.0905);
+  ttedge(0.1106, 0.0905, 0.1025, 0.06); ttedge(0.1025, 0.06, 0.1052, 0.0377); ttedge(0.1052, 0.0377, 0.1185, 0.023); ttedge(0.1185, 0.023, 0.1419, 0.0147); ttedge(0.1419, 0.0147, 0.175, 0.012); ttedge(0.175, 0.012, 0.179, 0.006);
+  ttedge(0.179, 0.006, 0.174, 0); ttedge(0.174, 0, 0.12, 0.002); ttedge(0.12, 0.002, 0.058, 0.004); ttedge(0.058, 0.004, 0.0105, 0.002); ttedge(0.0105, 0.002, -0.034, 0); ttedge(0.179, 0.245, 0.194, 0.27);
+  ttedge(0.411, 0.27, 0.413, 0.245); ttedge(1.152, -0.009, 1.1267, -0.003); ttedge(1.1267, -0.003, 1.113, 0.015); ttedge(1.113, 0.015, 1.109, 0.0455); ttedge(1.109, 0.0455, 1.113, 0.089); ttedge(1.113, 0.089, 1.143, 0.248);
+  ttedge(1.143, 0.248, 1.148, 0.2924); ttedge(1.148, 0.2924, 1.145, 0.3235); ttedge(1.145, 0.3235, 1.1342, 0.3419); ttedge(1.1342, 0.3419, 1.116, 0.348); ttedge(1.116, 0.348, 1.0888, 0.3385); ttedge(1.0888, 0.3385, 1.059, 0.31);
+  ttedge(1.059, 0.31, 1.0286, 0.2627); ttedge(1.0286, 0.2627, 0.9995, 0.197); ttedge(0.9995, 0.197, 0.9734, 0.1128); ttedge(0.9734, 0.1128, 0.952, 0.01); ttedge(0.952, 0.01, 0.937, 0.011); ttedge(0.937, 0.011, 0.9605, 0.1235);
+  ttedge(0.9605, 0.1235, 0.991, 0.219); ttedge(0.991, 0.219, 1.0275, 0.2959); ttedge(1.0275, 0.2959, 1.069, 0.3525); ttedge(1.069, 0.3525, 1.114, 0.3874); ttedge(1.114, 0.3874, 1.161, 0.399); ttedge(1.161, 0.399, 1.1941, 0.3911);
+  ttedge(1.1941, 0.3911, 1.2155, 0.3675); ttedge(1.2155, 0.3675, 1.2241, 0.3266); ttedge(1.2241, 0.3266, 1.219, 0.267); ttedge(1.219, 0.267, 1.187, 0.089); ttedge(1.187, 0.089, 1.1844, 0.0645); ttedge(1.1844, 0.0645, 1.1865, 0.049);
+  ttedge(1.1865, 0.049, 1.2, 0.038); ttedge(1.2, 0.038, 1.226, 0.049); ttedge(1.226, 0.049, 1.257, 0.077); ttedge(1.265, 0.077, 1.265, 0.069); ttedge(1.265, 0.069, 1.235, 0.0361); ttedge(1.235, 0.0361, 1.207, 0.0115);
+  ttedge(1.207, 0.0115, 1.1798, -0.0039); ttedge(1.1798, -0.0039, 1.152, -0.009); ttedge(0.684, -0.008, 0.66, -0.006); ttedge(0.66, -0.006, 0.654, -0.001); ttedge(0.654, -0.001, 0.6554, 0.0075); ttedge(0.6554, 0.0075, 0.6595, 0.025);
+  ttedge(0.6595, 0.025, 0.669, 0.072); ttedge(0.669, 0.072, 0.71, 0.297); ttedge(0.71, 0.297, 0.7123, 0.3259); ttedge(0.7123, 0.3259, 0.7073, 0.3432); ttedge(0.7073, 0.3432, 0.695, 0.349); ttedge(0.695, 0.349, 0.6685, 0.3385);
+  ttedge(0.6685, 0.3385, 0.633, 0.307); ttedge(0.633, 0.307, 0.6255, 0.3075); ttedge(0.6255, 0.3075, 0.625, 0.316); ttedge(0.625, 0.316, 0.6585, 0.3521); ttedge(0.6585, 0.3521, 0.689, 0.3765); ttedge(0.689, 0.3765, 0.7175, 0.3904);
+  ttedge(0.7175, 0.3904, 0.745, 0.395); ttedge(0.745, 0.395, 0.769, 0.3895); ttedge(0.769, 0.3895, 0.783, 0.373); ttedge(0.783, 0.373, 0.7875, 0.3453); ttedge(0.7875, 0.3453, 0.783, 0.306); ttedge(0.783, 0.306, 0.731, 0.01);
+  ttedge(0.731, 0.01, 0.7173, -0.0035); ttedge(0.7173, -0.0035, 0.684, -0.008); ttedge(0.905, -0.008, 0.882, -0.006); ttedge(0.882, -0.006, 0.876, -0.001); ttedge(0.876, -0.001, 0.8774, 0.0077); ttedge(0.8774, 0.0077, 0.8815, 0.026);
+  ttedge(0.8815, 0.026, 0.891, 0.074); ttedge(0.891, 0.074, 0.923, 0.249); ttedge(0.923, 0.249, 0.9277, 0.2939); ttedge(0.9277, 0.2939, 0.924, 0.3245); ttedge(0.924, 0.3245, 0.9125, 0.3421); ttedge(0.9125, 0.3421, 0.894, 0.348);
+  ttedge(0.894, 0.348, 0.8659, 0.3381); ttedge(0.8659, 0.3381, 0.8355, 0.3085); ttedge(0.8355, 0.3085, 0.805, 0.26); ttedge(0.805, 0.26, 0.7765, 0.1935); ttedge(0.7765, 0.1935, 0.7514, 0.1099); ttedge(0.7514, 0.1099, 0.731, 0.01);
+  ttedge(0.731, 0.01, 0.715, 0.011); ttedge(0.715, 0.011, 0.7378, 0.122); ttedge(0.7378, 0.122, 0.768, 0.217); ttedge(0.768, 0.217, 0.8046, 0.2941); ttedge(0.8046, 0.2941, 0.8465, 0.3515); ttedge(0.8465, 0.3515, 0.8921, 0.3871);
+  ttedge(0.8921, 0.3871, 0.94, 0.399); ttedge(0.94, 0.399, 0.9726, 0.3912); ttedge(0.9726, 0.3912, 0.9945, 0.368); ttedge(0.9945, 0.368, 1.0039, 0.3275); ttedge(1.0039, 0.3275, 0.999, 0.268); ttedge(0.999, 0.268, 0.952, 0.01);
+  ttedge(0.952, 0.01, 0.9393, -0.0035); ttedge(0.9393, -0.0035, 0.905, -0.008); ttedge(1.437, -0.013, 1.3878, -0.0065); ttedge(1.3878, -0.0065, 1.352, 0.013); ttedge(1.352, 0.013, 1.3322, 0.0437); ttedge(1.3322, 0.0437, 1.331, 0.084);
+  ttedge(1.331, 0.084, 1.427, 0.599); ttedge(1.427, 0.599, 1.4289, 0.6345); ttedge(1.4289, 0.6345, 1.4205, 0.653); ttedge(1.4205, 0.653, 1.3999, 0.6552); ttedge(1.3999, 0.6552, 1.365, 0.642); ttedge(1.365, 0.642, 1.359, 0.646);
+  ttedge(1.359, 0.646, 1.361, 0.653); ttedge(1.361, 0.653, 1.507, 0.725); ttedge(1.507, 0.725, 1.515, 0.723); ttedge(1.515, 0.723, 1.518, 0.717); ttedge(1.518, 0.717, 1.407, 0.096); ttedge(1.407, 0.096, 1.4075, 0.0633);
+  ttedge(1.4075, 0.0633, 1.421, 0.037); ttedge(1.421, 0.037, 1.4445, 0.0198); ttedge(1.4445, 0.0198, 1.475, 0.014); ttedge(1.475, 0.014, 1.5056, 0.02); ttedge(1.5056, 0.02, 1.5355, 0.038); ttedge(1.5355, 0.038, 1.5636, 0.0676);
+  ttedge(1.5636, 0.0676, 1.589, 0.1085); ttedge(1.589, 0.1085, 1.6095, 0.1596); ttedge(1.6095, 0.1596, 1.623, 0.22); ttedge(1.623, 0.22, 1.6285, 0.28); ttedge(1.6285, 0.28, 1.6145, 0.323); ttedge(1.6145, 0.323, 1.6001, 0.335);
+  ttedge(1.6001, 0.335, 1.58, 0.339); ttedge(1.58, 0.339, 1.5428, 0.3314); ttedge(1.5428, 0.3314, 1.507, 0.3085); ttedge(1.507, 0.3085, 1.4744, 0.2719); ttedge(1.4744, 0.2719, 1.4465, 0.223); ttedge(1.4465, 0.223, 1.4239, 0.1638);
+  ttedge(1.4239, 0.1638, 1.407, 0.096); ttedge(1.407, 0.096, 1.398, 0.116); ttedge(1.398, 0.116, 1.4104, 0.1716); ttedge(1.4104, 0.1716, 1.4295, 0.2245); ttedge(1.4295, 0.2245, 1.4544, 0.2729); ttedge(1.4544, 0.2729, 1.484, 0.315);
+  ttedge(1.484, 0.315, 1.5174, 0.3499); ttedge(1.5174, 0.3499, 1.5535, 0.3765); ttedge(1.5535, 0.3765, 1.5916, 0.3934); ttedge(1.5916, 0.3934, 1.631, 0.399); ttedge(1.631, 0.399, 1.6718, 0.3886); ttedge(1.6718, 0.3886, 1.7, 0.3575);
+  ttedge(1.7, 0.3575, 1.7135, 0.3101); ttedge(1.7135, 0.3101, 1.71, 0.251); ttedge(1.71, 0.251, 1.6934, 0.1899); ttedge(1.6934, 0.1899, 1.6675, 0.1365); ttedge(1.6675, 0.1365, 1.6345, 0.0911); ttedge(1.6345, 0.0911, 1.5965, 0.054);
+  ttedge(1.5965, 0.054, 1.5556, 0.025); ttedge(1.5556, 0.025, 1.514, 0.004); ttedge(1.514, 0.004, 1.4737, -0.0088); ttedge(1.4737, -0.0088, 1.437, -0.013); ttedge(1.837, -0.009, 1.8122, -0.0031); ttedge(1.8122, -0.0031, 1.798, 0.0145);
+  ttedge(1.798, 0.0145, 1.7937, 0.0449); ttedge(1.7937, 0.0449, 1.799, 0.089); ttedge(1.799, 0.089, 1.84, 0.297); ttedge(1.84, 0.297, 1.8427, 0.3259); ttedge(1.8427, 0.3259, 1.8373, 0.3432); ttedge(1.8373, 0.3432, 1.824, 0.349);
+  ttedge(1.824, 0.349, 1.798, 0.3385); ttedge(1.798, 0.3385, 1.763, 0.307); ttedge(1.763, 0.307, 1.755, 0.3075); ttedge(1.755, 0.3075, 1.754, 0.316); ttedge(1.754, 0.316, 1.7881, 0.3521); ttedge(1.7881, 0.3521, 1.8185, 0.3765);
+  ttedge(1.8185, 0.3765, 1.8466, 0.3904); ttedge(1.8466, 0.3904, 1.874, 0.395); ttedge(1.874, 0.395, 1.8987, 0.3895); ttedge(1.8987, 0.3895, 1.913, 0.373); ttedge(1.913, 0.373, 1.9175, 0.3453); ttedge(1.9175, 0.3453, 1.913, 0.306);
+  ttedge(1.913, 0.306, 1.871, 0.089); ttedge(1.871, 0.089, 1.8685, 0.0645); ttedge(1.8685, 0.0645, 1.871, 0.049); ttedge(1.871, 0.049, 1.886, 0.038); ttedge(1.886, 0.038, 1.9115, 0.0485); ttedge(1.9115, 0.0485, 1.944, 0.076);
+  ttedge(1.952, 0.076, 1.952, 0.068); ttedge(1.952, 0.068, 1.9212, 0.0352); ttedge(1.9212, 0.0352, 1.893, 0.011); ttedge(1.893, 0.011, 1.8655, -0.004); ttedge(1.8655, -0.004, 1.837, -0.009); ttedge(1.903, 0.504, 1.8814, 0.5074);
+  ttedge(1.8814, 0.5074, 1.8645, 0.5175); ttedge(1.8645, 0.5175, 1.8536, 0.5341); ttedge(1.8536, 0.5341, 1.85, 0.557); ttedge(1.85, 0.557, 1.8536, 0.5769); ttedge(1.8536, 0.5769, 1.8645, 0.5925); ttedge(1.8645, 0.5925, 1.8814, 0.6026);
+  ttedge(1.8814, 0.6026, 1.903, 0.606); ttedge(1.903, 0.606, 1.9243, 0.6026); ttedge(1.9243, 0.6026, 1.94, 0.5925); ttedge(1.94, 0.5925, 1.9498, 0.5769); ttedge(1.9498, 0.5769, 1.953, 0.557); ttedge(1.953, 0.557, 1.9474, 0.5276);
+  ttedge(1.9474, 0.5276, 1.9308, 0.5099); ttedge(1.9308, 0.5099, 1.903, 0.504); ttedge(2.135, -0.012, 2.085, -0.0049); ttedge(2.085, -0.0049, 2.047, 0.0165); ttedge(2.047, 0.0165, 2.0206, 0.0491); ttedge(2.0206, 0.0491, 2.0055, 0.09);
+  ttedge(2.0055, 0.09, 2.0009, 0.1363); ttedge(2.0009, 0.1363, 2.006, 0.185); ttedge(2.006, 0.185, 2.0165, 0.2231); ttedge(2.0165, 0.2231, 2.034, 0.2615); ttedge(2.034, 0.2615, 2.0865, 0.331); ttedge(2.0865, 0.331, 2.1201, 0.3589);
+  ttedge(2.1201, 0.3589, 2.158, 0.3805); ttedge(2.158, 0.3805, 2.1995, 0.3944); ttedge(2.1995, 0.3944, 2.244, 0.399); ttedge(2.244, 0.399, 2.2781, 0.3955); ttedge(2.2781, 0.3955, 2.3025, 0.385); ttedge(2.3025, 0.385, 2.3164, 0.368);
+  ttedge(2.3164, 0.368, 2.319, 0.345); ttedge(2.319, 0.345, 2.3109, 0.3204); ttedge(2.3109, 0.3204, 2.2925, 0.2965); ttedge(2.2925, 0.2965, 2.2652, 0.2742); ttedge(2.2652, 0.2742, 2.2305, 0.2545); ttedge(2.2305, 0.2545, 2.145, 0.223);
+  ttedge(2.145, 0.223, 2.048, 0.204); ttedge(2.048, 0.204, 2.05, 0.217); ttedge(2.05, 0.217, 2.1171, 0.2316); ttedge(2.1171, 0.2316, 2.1725, 0.2535); ttedge(2.1725, 0.2535, 2.2116, 0.2839); ttedge(2.2116, 0.2839, 2.23, 0.324);
+  ttedge(2.23, 0.324, 2.231, 0.345); ttedge(2.231, 0.345, 2.224, 0.36); ttedge(2.224, 0.36, 2.194, 0.372); ttedge(2.194, 0.372, 2.1692, 0.3669); ttedge(2.1692, 0.3669, 2.147, 0.3515); ttedge(2.147, 0.3515, 2.1276, 0.3274);
+  ttedge(2.1276, 0.3274, 2.1115, 0.296); ttedge(2.1115, 0.296, 2.09, 0.218); ttedge(2.09, 0.218, 2.0851, 0.1676); ttedge(2.0851, 0.1676, 2.0885, 0.1225); ttedge(2.0885, 0.1225, 2.1004, 0.0843); ttedge(2.1004, 0.0843, 2.121, 0.0545);
+  ttedge(2.121, 0.0545, 2.15, 0.0354); ttedge(2.15, 0.0354, 2.187, 0.029); ttedge(2.187, 0.029, 2.233, 0.036); ttedge(2.233, 0.036, 2.281, 0.06); ttedge(2.281, 0.06, 2.2865, 0.058); ttedge(2.2865, 0.058, 2.288, 0.052);
+  ttedge(2.288, 0.052, 2.2498, 0.0221); ttedge(2.2498, 0.0221, 2.211, 0.0025); ttedge(2.211, 0.0025, 2.1725, -0.0084); ttedge(2.1725, -0.0084, 2.135, -0.012); ttedge(2.667, -0.009, 2.6424, -0.003); ttedge(2.6424, -0.003, 2.6285, 0.015);
+  ttedge(2.6285, 0.015, 2.6244, 0.0455); ttedge(2.6244, 0.0455, 2.629, 0.089); ttedge(2.629, 0.089, 2.658, 0.248); ttedge(2.658, 0.248, 2.6636, 0.3036); ttedge(2.6636, 0.3036, 2.6536, 0.3369); ttedge(2.6536, 0.3369, 2.628, 0.348);
+  ttedge(2.628, 0.348, 2.5974, 0.3382); ttedge(2.5974, 0.3382, 2.5655, 0.309); ttedge(2.5655, 0.309, 2.534, 0.2609); ttedge(2.534, 0.2609, 2.5045, 0.1945); ttedge(2.5045, 0.1945, 2.4786, 0.1106); ttedge(2.4786, 0.1106, 2.458, 0.01);
+  ttedge(2.458, 0.01, 2.441, 0.011); ttedge(2.441, 0.011, 2.4654, 0.122); ttedge(2.4654, 0.122, 2.4965, 0.217); ttedge(2.4965, 0.217, 2.5337, 0.2941); ttedge(2.5337, 0.2941, 2.5765, 0.3515); ttedge(2.5765, 0.3515, 2.6231, 0.3871);
+  ttedge(2.6231, 0.3871, 2.672, 0.399); ttedge(2.672, 0.399, 2.7083, 0.3911); ttedge(2.7083, 0.3911, 2.731, 0.3675); ttedge(2.731, 0.3675, 2.74, 0.3266); ttedge(2.74, 0.3266, 2.735, 0.267); ttedge(2.735, 0.267, 2.702, 0.089);
+  ttedge(2.702, 0.089, 2.6994, 0.0645); ttedge(2.6994, 0.0645, 2.7015, 0.049); ttedge(2.7015, 0.049, 2.716, 0.038); ttedge(2.716, 0.038, 2.7415, 0.049); ttedge(2.7415, 0.049, 2.773, 0.077); ttedge(2.7805, 0.077, 2.781, 0.069);
+  ttedge(2.781, 0.069, 2.751, 0.0361); ttedge(2.751, 0.0361, 2.723, 0.0115); ttedge(2.723, 0.0115, 2.6955, -0.0039); ttedge(2.6955, -0.0039, 2.667, -0.009); ttedge(2.41, -0.008, 2.386, -0.006); ttedge(2.386, -0.006, 2.38, -0.001);
+  ttedge(2.38, -0.001, 2.3814, 0.0076); ttedge(2.3814, 0.0076, 2.3855, 0.0255); ttedge(2.3855, 0.0255, 2.395, 0.074); ttedge(2.395, 0.074, 2.436, 0.297); ttedge(2.436, 0.297, 2.4383, 0.3259); ttedge(2.4383, 0.3259, 2.4333, 0.3432);
+  ttedge(2.4333, 0.3432, 2.421, 0.349); ttedge(2.421, 0.349, 2.3945, 0.3385); ttedge(2.3945, 0.3385, 2.359, 0.307); ttedge(2.359, 0.307, 2.3515, 0.3075); ttedge(2.3515, 0.3075, 2.351, 0.316); ttedge(2.351, 0.316, 2.3845, 0.3521);
+  ttedge(2.3845, 0.3521, 2.415, 0.3765); ttedge(2.415, 0.3765, 2.4435, 0.3904); ttedge(2.4435, 0.3904, 2.471, 0.395); ttedge(2.471, 0.395, 2.495, 0.3895); ttedge(2.495, 0.3895, 2.509, 0.373); ttedge(2.509, 0.373, 2.5135, 0.3453);
+  ttedge(2.5135, 0.3453, 2.509, 0.306); ttedge(2.509, 0.306, 2.458, 0.01); ttedge(2.458, 0.01, 2.4435, -0.0035); ttedge(2.4435, -0.0035, 2.41, -0.008); ttedge(2.966, -0.013, 2.9259, -0.0083); ttedge(2.9259, -0.0083, 2.8935, 0.006);
+  ttedge(2.8935, 0.006, 2.8685, 0.0281); ttedge(2.8685, 0.0281, 2.8505, 0.0565); ttedge(2.8505, 0.0565, 2.8335, 0.126); ttedge(2.8335, 0.126, 2.838, 0.202); ttedge(2.838, 0.202, 2.8558, 0.2587); ttedge(2.8558, 0.2587, 2.885, 0.307);
+  ttedge(2.885, 0.307, 2.923, 0.346); ttedge(2.923, 0.346, 2.967, 0.375); ttedge(2.967, 0.375, 3.0135, 0.393); ttedge(3.0135, 0.393, 3.059, 0.399); ttedge(3.059, 0.399, 3.1035, 0.392); ttedge(3.1035, 0.392, 3.1385, 0.371);
+  ttedge(3.1385, 0.371, 3.1481, 0.355); ttedge(3.1481, 0.355, 3.15, 0.335); ttedge(3.15, 0.335, 3.1375, 0.3055); ttedge(3.1375, 0.3055, 3.105, 0.294); ttedge(3.105, 0.294, 3.086, 0.2971); ttedge(3.086, 0.2971, 3.073, 0.3065);
+  ttedge(3.073, 0.3065, 3.06, 0.335); ttedge(3.06, 0.335, 3.0475, 0.361); ttedge(3.0475, 0.361, 3.0359, 0.37); ttedge(3.0359, 0.37, 3.018, 0.373); ttedge(3.018, 0.373, 2.9944, 0.3685); ttedge(2.9944, 0.3685, 2.9735, 0.355);
+  ttedge(2.9735, 0.355, 2.9556, 0.3339); ttedge(2.9556, 0.3339, 2.941, 0.3065); ttedge(2.941, 0.3065, 2.921, 0.236); ttedge(2.921, 0.236, 2.9151, 0.183); ttedge(2.9151, 0.183, 2.9175, 0.134); ttedge(2.9175, 0.134, 2.9286, 0.0917);
+  ttedge(2.9286, 0.0917, 2.949, 0.059); ttedge(2.949, 0.059, 2.9792, 0.038); ttedge(2.9792, 0.038, 3.02, 0.031); ttedge(3.02, 0.031, 3.0715, 0.042); ttedge(3.0715, 0.042, 3.115, 0.067); ttedge(3.115, 0.067, 3.121, 0.065);
+  ttedge(3.121, 0.065, 3.123, 0.058); ttedge(3.123, 0.058, 3.0836, 0.026); ttedge(3.0836, 0.026, 3.0435, 0.004); ttedge(3.0435, 0.004, 3.0039, -0.0088); ttedge(3.0039, -0.0088, 2.966, -0.013); ttedge(3.311, -0.012, 3.261, -0.0049);
+  ttedge(3.261, -0.0049, 3.223, 0.0165); ttedge(3.223, 0.0165, 3.1966, 0.0491); ttedge(3.1966, 0.0491, 3.1815, 0.09); ttedge(3.1815, 0.09, 3.1769, 0.1363); ttedge(3.1769, 0.1363, 3.182, 0.185); ttedge(3.182, 0.185, 3.1925, 0.2231);
+  ttedge(3.1925, 0.2231, 3.21, 0.2615); ttedge(3.21, 0.2615, 3.2625, 0.331); ttedge(3.2625, 0.331, 3.2961, 0.3589); ttedge(3.2961, 0.3589, 3.334, 0.3805); ttedge(3.334, 0.3805, 3.3755, 0.3944); ttedge(3.3755, 0.3944, 3.42, 0.399);
+  ttedge(3.42, 0.399, 3.4541, 0.3955); ttedge(3.4541, 0.3955, 3.4785, 0.385); ttedge(3.4785, 0.385, 3.4924, 0.368); ttedge(3.4924, 0.368, 3.495, 0.345); ttedge(3.495, 0.345, 3.4869, 0.3204); ttedge(3.4869, 0.3204, 3.4685, 0.2965);
+  ttedge(3.4685, 0.2965, 3.4413, 0.2742); ttedge(3.4413, 0.2742, 3.4065, 0.2545); ttedge(3.4065, 0.2545, 3.321, 0.223); ttedge(3.321, 0.223, 3.224, 0.204); ttedge(3.224, 0.204, 3.226, 0.217); ttedge(3.226, 0.217, 3.2931, 0.2316);
+  ttedge(3.2931, 0.2316, 3.3485, 0.2535); ttedge(3.3485, 0.2535, 3.3876, 0.2839); ttedge(3.3876, 0.2839, 3.406, 0.324); ttedge(3.406, 0.324, 3.407, 0.345); ttedge(3.407, 0.345, 3.4, 0.36); ttedge(3.4, 0.36, 3.37, 0.372);
+  ttedge(3.37, 0.372, 3.3453, 0.3669); ttedge(3.3453, 0.3669, 3.323, 0.3515); ttedge(3.323, 0.3515, 3.3036, 0.3274); ttedge(3.3036, 0.3274, 3.2875, 0.296); ttedge(3.2875, 0.296, 3.266, 0.218); ttedge(3.266, 0.218, 3.2611, 0.1676);
+  ttedge(3.2611, 0.1676, 3.2645, 0.1225); ttedge(3.2645, 0.1225, 3.2764, 0.0843); ttedge(3.2764, 0.0843, 3.297, 0.0545); ttedge(3.297, 0.0545, 3.326, 0.0354); ttedge(3.326, 0.0354, 3.363, 0.029); ttedge(3.363, 0.029, 3.409, 0.036);
+  ttedge(3.409, 0.036, 3.457, 0.06); ttedge(3.457, 0.06, 3.4625, 0.058); ttedge(3.4625, 0.058, 3.464, 0.052); ttedge(3.464, 0.052, 3.4257, 0.0221); ttedge(3.4257, 0.0221, 3.387, 0.0025); ttedge(3.387, 0.0025, 3.3485, -0.0084);
+  ttedge(3.3485, -0.0084, 3.311, -0.012);
+  TTO[1] = 439; TTN[1] = 929; TTW[1] = 7.033; TTY0[1] = -0.281; TTY1[1] = 0.725;
+  ttedge(-0.034, 0, -0.038, 0.006); ttedge(-0.038, 0.006, -0.034, 0.012); ttedge(-0.034, 0.012, -0.0054, 0.0189); ttedge(-0.0054, 0.0189, 0.0285, 0.0395); ttedge(0.0285, 0.0395, 0.0649, 0.0764); ttedge(0.0649, 0.0764, 0.101, 0.132);
+  ttedge(0.101, 0.132, 0.382, 0.634); ttedge(0.382, 0.634, 0.3915, 0.637); ttedge(0.3915, 0.637, 0.4, 0.633); ttedge(0.4, 0.633, 0.502, 0.084); ttedge(0.502, 0.084, 0.512, 0.041); ttedge(0.512, 0.041, 0.53, 0.0185);
+  ttedge(0.53, 0.0185, 0.5465, 0.0136); ttedge(0.5465, 0.0136, 0.57, 0.012); ttedge(0.57, 0.012, 0.574, 0.006); ttedge(0.574, 0.006, 0.57, 0); ttedge(0.57, 0, 0.519, 0.002); ttedge(0.519, 0.002, 0.462, 0.004);
+  ttedge(0.462, 0.004, 0.408, 0.002); ttedge(0.408, 0.002, 0.359, 0); ttedge(0.359, 0, 0.355, 0.006); ttedge(0.355, 0.006, 0.359, 0.012); ttedge(0.359, 0.012, 0.3926, 0.0158); ttedge(0.3926, 0.0158, 0.4115, 0.027);
+  ttedge(0.4115, 0.027, 0.4181, 0.0488); ttedge(0.4181, 0.0488, 0.415, 0.084); ttedge(0.415, 0.084, 0.333, 0.523); ttedge(0.333, 0.523, 0.379, 0.583); ttedge(0.379, 0.583, 0.13, 0.13); ttedge(0.13, 0.13, 0.1106, 0.0905);
+  ttedge(0.1106, 0.0905, 0.1025, 0.06); ttedge(0.1025, 0.06, 0.1052, 0.0377); ttedge(0.1052, 0.0377, 0.1185, 0.023); ttedge(0.1185, 0.023, 0.1419, 0.0147); ttedge(0.1419, 0.0147, 0.175, 0.012); ttedge(0.175, 0.012, 0.179, 0.006);
+  ttedge(0.179, 0.006, 0.174, 0); ttedge(0.174, 0, 0.12, 0.002); ttedge(0.12, 0.002, 0.058, 0.004); ttedge(0.058, 0.004, 0.0105, 0.002); ttedge(0.0105, 0.002, -0.034, 0); ttedge(0.179, 0.245, 0.194, 0.27);
+  ttedge(0.411, 0.27, 0.413, 0.245); ttedge(0.696, -0.009, 0.6706, -0.003); ttedge(0.6706, -0.003, 0.6565, 0.015); ttedge(0.6565, 0.015, 0.6524, 0.0455); ttedge(0.6524, 0.0455, 0.657, 0.089); ttedge(0.657, 0.089, 0.751, 0.599);
+  ttedge(0.751, 0.599, 0.7538, 0.6345); ttedge(0.7538, 0.6345, 0.746, 0.653); ttedge(0.746, 0.653, 0.7255, 0.6552); ttedge(0.7255, 0.6552, 0.69, 0.642); ttedge(0.69, 0.642, 0.684, 0.646); ttedge(0.684, 0.646, 0.686, 0.653);
+  ttedge(0.686, 0.653, 0.832, 0.725); ttedge(0.832, 0.725, 0.841, 0.723); ttedge(0.841, 0.723, 0.844, 0.717); ttedge(0.844, 0.717, 0.731, 0.089); ttedge(0.731, 0.089, 0.7271, 0.0645); ttedge(0.7271, 0.0645, 0.7295, 0.049);
+  ttedge(0.7295, 0.049, 0.744, 0.038); ttedge(0.744, 0.038, 0.7695, 0.049); ttedge(0.7695, 0.049, 0.801, 0.077); ttedge(0.809, 0.077, 0.809, 0.069); ttedge(0.809, 0.069, 0.779, 0.0361); ttedge(0.779, 0.0361, 0.751, 0.0115);
+  ttedge(0.751, 0.0115, 0.7238, -0.0039); ttedge(0.7238, -0.0039, 0.696, -0.009); ttedge(0.956, -0.281, 0.9065, -0.277); ttedge(0.9065, -0.277, 0.866, -0.265); ttedge(0.866, -0.265, 0.8349, -0.2464); ttedge(0.8349, -0.2464, 0.8135, -0.2225);
+  ttedge(0.8135, -0.2225, 0.8024, -0.1949); ttedge(0.8024, -0.1949, 0.802, -0.165); ttedge(0.802, -0.165, 0.8205, -0.1232); ttedge(0.8205, -0.1232, 0.858, -0.086); ttedge(0.858, -0.086, 0.909, -0.0515); ttedge(0.909, -0.0515, 0.968, -0.018);
+  ttedge(0.968, -0.018, 0.975, -0.026); ttedge(0.975, -0.026, 0.935, -0.054); ttedge(0.935, -0.054, 0.9, -0.09); ttedge(0.9, -0.09, 0.881, -0.138); ttedge(0.881, -0.138, 0.8811, -0.1691); ttedge(0.8811, -0.1691, 0.8915, -0.1965);
+  ttedge(0.8915, -0.1965, 0.9106, -0.2193); ttedge(0.9106, -0.2193, 0.937, -0.2365); ttedge(0.937, -0.2365, 0.9692, -0.2474); ttedge(0.9692, -0.2474, 1.006, -0.251); ttedge(1.006, -0.251, 1.0501, -0.2451); ttedge(1.0501, -0.2451, 1.0805, -0.2275);
+  ttedge(1.0805, -0.2275, 1.0981, -0.2026); ttedge(1.0981, -0.2026, 1.104, -0.175); ttedge(1.104, -0.175, 1.1009, -0.1491); ttedge(1.1009, -0.1491, 1.0895, -0.1275); ttedge(1.0895, -0.1275, 1.0495, -0.093); ttedge(1.0495, -0.093, 0.998, -0.0655);
+  ttedge(0.998, -0.0655, 0.948, -0.0395); ttedge(0.948, -0.0395, 0.912, -0.0095); ttedge(0.912, -0.0095, 0.9035, 0.0084); ttedge(0.9035, 0.0084, 0.904, 0.029); ttedge(0.904, 0.029, 0.9135, 0.0532); ttedge(0.9135, 0.0532, 0.932, 0.076);
+  ttedge(0.932, 0.076, 0.988, 0.123); ttedge(0.988, 0.123, 0.996, 0.116); ttedge(0.996, 0.116, 0.9785, 0.0995); ttedge(0.9785, 0.0995, 0.97, 0.076); ttedge(0.97, 0.076, 0.9715, 0.0558); ttedge(0.9715, 0.0558, 0.982, 0.039);
+  ttedge(0.982, 0.039, 1.022, 0.0105); ttedge(1.022, 0.0105, 1.075, -0.0165); ttedge(1.075, -0.0165, 1.127, -0.047); ttedge(1.127, -0.047, 1.1645, -0.088); ttedge(1.1645, -0.088, 1.1734, -0.1145); ttedge(1.1734, -0.1145, 1.173, -0.146);
+  ttedge(1.173, -0.146, 1.1607, -0.1835); ttedge(1.1607, -0.1835, 1.136, -0.216); ttedge(1.136, -0.216, 1.101, -0.2429); ttedge(1.101, -0.2429, 1.058, -0.2635); ttedge(1.058, -0.2635, 1.009, -0.2766); ttedge(1.009, -0.2766, 0.956, -0.281);
+  ttedge(1, 0.098, 0.9629, 0.1032); ttedge(0.9629, 0.1032, 0.9335, 0.119); ttedge(0.9335, 0.119, 0.9121, 0.1431); ttedge(0.9121, 0.1431, 0.899, 0.1735); ttedge(0.899, 0.1735, 0.8942, 0.2084); ttedge(0.8942, 0.2084, 0.898, 0.246);
+  ttedge(0.898, 0.246, 0.9103, 0.2864); ttedge(0.9103, 0.2864, 0.931, 0.3215); ttedge(0.931, 0.3215, 0.9589, 0.3506); ttedge(0.9589, 0.3506, 0.9925, 0.373); ttedge(0.9925, 0.373, 1.0304, 0.3872); ttedge(1.0304, 0.3872, 1.071, 0.392);
+  ttedge(1.071, 0.392, 1.1089, 0.3869); ttedge(1.1089, 0.3869, 1.1385, 0.3715); ttedge(1.1385, 0.3715, 1.1598, 0.3479); ttedge(1.1598, 0.3479, 1.1725, 0.318); ttedge(1.1725, 0.318, 1.1769, 0.2835); ttedge(1.1769, 0.2835, 1.173, 0.246);
+  ttedge(1.173, 0.246, 1.1595, 0.2032); ttedge(1.1595, 0.2032, 1.137, 0.167); ttedge(1.137, 0.167, 1.1078, 0.1378); ttedge(1.1078, 0.1378, 1.074, 0.116); ttedge(1.074, 0.116, 1.0375, 0.1025); ttedge(1.0375, 0.1025, 1, 0.098);
+  ttedge(1.026, 0.119, 1.0493, 0.1266); ttedge(1.0493, 0.1266, 1.071, 0.1495); ttedge(1.071, 0.1495, 1.0882, 0.1851); ttedge(1.0882, 0.1851, 1.098, 0.231); ttedge(1.098, 0.231, 1.098, 0.293); ttedge(1.098, 0.293, 1.0825, 0.349);
+  ttedge(1.0825, 0.349, 1.0671, 0.3663); ttedge(1.0671, 0.3663, 1.046, 0.372); ttedge(1.046, 0.372, 1.0226, 0.3639); ttedge(1.0226, 0.3639, 1.0005, 0.3395); ttedge(1.0005, 0.3395, 0.9829, 0.3031); ttedge(0.9829, 0.3031, 0.973, 0.259);
+  ttedge(0.973, 0.259, 0.9735, 0.189); ttedge(0.9735, 0.189, 0.9804, 0.1603); ttedge(0.9804, 0.1603, 0.992, 0.138); ttedge(0.992, 0.138, 1.0075, 0.1237); ttedge(1.0075, 0.1237, 1.026, 0.119); ttedge(1.108, 0.346, 1.107, 0.353);
+  ttedge(1.107, 0.353, 1.1735, 0.3835); ttedge(1.1735, 0.3835, 1.238, 0.395); ttedge(1.238, 0.395, 1.2435, 0.385); ttedge(1.2435, 0.385, 1.2415, 0.363); ttedge(1.2415, 0.363, 1.236, 0.342); ttedge(1.236, 0.342, 1.23, 0.335);
+  ttedge(1.23, 0.335, 1.2034, 0.3479); ttedge(1.2034, 0.3479, 1.1715, 0.3545); ttedge(1.1715, 0.3545, 1.1384, 0.3541); ttedge(1.1384, 0.3541, 1.108, 0.346); ttedge(1.377, -0.014, 1.3293, -0.0069); ttedge(1.3293, -0.0069, 1.292, 0.0145);
+  ttedge(1.292, 0.0145, 1.2654, 0.0476); ttedge(1.2654, 0.0476, 1.2495, 0.09); ttedge(1.2495, 0.09, 1.2444, 0.1393); ttedge(1.2444, 0.1393, 1.25, 0.193); ttedge(1.25, 0.193, 1.2663, 0.2496); ttedge(1.2663, 0.2496, 1.293, 0.2995);
+  ttedge(1.293, 0.2995, 1.3282, 0.341); ttedge(1.3282, 0.341, 1.37, 0.3725); ttedge(1.37, 0.3725, 1.4167, 0.3924); ttedge(1.4167, 0.3924, 1.467, 0.399); ttedge(1.467, 0.399, 1.5164, 0.392); ttedge(1.5164, 0.392, 1.5545, 0.371);
+  ttedge(1.5545, 0.371, 1.5815, 0.3384); ttedge(1.5815, 0.3384, 1.5975, 0.2965); ttedge(1.5975, 0.2965, 1.6024, 0.2474); ttedge(1.6024, 0.2474, 1.596, 0.193); ttedge(1.596, 0.193, 1.5782, 0.1318); ttedge(1.5782, 0.1318, 1.549, 0.08);
+  ttedge(1.549, 0.08, 1.5114, 0.0389); ttedge(1.5114, 0.0389, 1.4685, 0.0095); ttedge(1.4685, 0.0095, 1.4229, -0.0081); ttedge(1.4229, -0.0081, 1.377, -0.014); ttedge(1.411, 0.011, 1.4441, 0.0203); ttedge(1.4441, 0.0203, 1.4735, 0.048);
+  ttedge(1.4735, 0.048, 1.4969, 0.0917); ttedge(1.4969, 0.0917, 1.512, 0.149); ttedge(1.512, 0.149, 1.519, 0.231); ttedge(1.519, 0.231, 1.508, 0.304); ttedge(1.508, 0.304, 1.4959, 0.3335); ttedge(1.4959, 0.3335, 1.4795, 0.356);
+  ttedge(1.4795, 0.356, 1.4591, 0.3703); ttedge(1.4591, 0.3703, 1.435, 0.375); ttedge(1.435, 0.375, 1.4034, 0.3663); ttedge(1.4034, 0.3663, 1.3745, 0.34); ttedge(1.3745, 0.34, 1.3506, 0.2965); ttedge(1.3506, 0.2965, 1.334, 0.236);
+  ttedge(1.334, 0.236, 1.3275, 0.1525); ttedge(1.3275, 0.1525, 1.339, 0.0805); ttedge(1.339, 0.0805, 1.3511, 0.0521); ttedge(1.3511, 0.0521, 1.3675, 0.03); ttedge(1.3675, 0.03, 1.3876, 0.0158); ttedge(1.3876, 0.0158, 1.411, 0.011);
+  ttedge(1.75, 0.01, 1.74, 0.011); ttedge(1.74, 0.011, 1.7635, 0.1155); ttedge(1.7635, 0.1155, 1.7935, 0.219); ttedge(1.7935, 0.219, 1.83, 0.3085); ttedge(1.83, 0.3085, 1.8506, 0.344); ttedge(1.8506, 0.344, 1.8725, 0.3715);
+  ttedge(1.8725, 0.3715, 1.8954, 0.3891); ttedge(1.8954, 0.3891, 1.919, 0.395); ttedge(1.919, 0.395, 1.95, 0.387); ttedge(1.95, 0.387, 1.976, 0.3655); ttedge(1.976, 0.3655, 1.9828, 0.3514); ttedge(1.9828, 0.3514, 1.983, 0.336);
+  ttedge(1.983, 0.336, 1.9705, 0.311); ttedge(1.9705, 0.311, 1.943, 0.299); ttedge(1.943, 0.299, 1.9185, 0.307); ttedge(1.9185, 0.307, 1.9005, 0.323); ttedge(1.9005, 0.323, 1.882, 0.331); ttedge(1.882, 0.331, 1.8693, 0.3254);
+  ttedge(1.8693, 0.3254, 1.855, 0.3085); ttedge(1.855, 0.3085, 1.8397, 0.2826); ttedge(1.8397, 0.2826, 1.824, 0.25); ttedge(1.824, 0.25, 1.7935, 0.171); ttedge(1.7935, 0.171, 1.768, 0.0855); ttedge(1.768, 0.0855, 1.75, 0.01);
+  ttedge(1.703, -0.008, 1.679, -0.006); ttedge(1.679, -0.006, 1.673, -0.001); ttedge(1.673, -0.001, 1.6745, 0.0077); ttedge(1.6745, 0.0077, 1.679, 0.026); ttedge(1.679, 0.026, 1.689, 0.074); ttedge(1.689, 0.074, 1.727, 0.284);
+  ttedge(1.727, 0.284, 1.7305, 0.323); ttedge(1.7305, 0.323, 1.724, 0.343); ttedge(1.724, 0.343, 1.711, 0.349); ttedge(1.711, 0.349, 1.685, 0.3385); ttedge(1.685, 0.3385, 1.652, 0.31); ttedge(1.652, 0.31, 1.645, 0.311);
+  ttedge(1.645, 0.311, 1.644, 0.319); ttedge(1.644, 0.319, 1.6765, 0.3535); ttedge(1.6765, 0.3535, 1.706, 0.377); ttedge(1.706, 0.377, 1.7337, 0.3905); ttedge(1.7337, 0.3905, 1.761, 0.395); ttedge(1.761, 0.395, 1.7925, 0.3845);
+  ttedge(1.7925, 0.3845, 1.805, 0.3515); ttedge(1.805, 0.3515, 1.805, 0.3254); ttedge(1.805, 0.3254, 1.801, 0.292); ttedge(1.801, 0.292, 1.75, 0.01); ttedge(1.75, 0.01, 1.7372, -0.0035); ttedge(1.7372, -0.0035, 1.703, -0.008);
+  ttedge(2.082, -0.009, 2.0572, -0.0031); ttedge(2.0572, -0.0031, 2.043, 0.0145); ttedge(2.043, 0.0145, 2.0387, 0.0449); ttedge(2.0387, 0.0449, 2.044, 0.089); ttedge(2.044, 0.089, 2.085, 0.297); ttedge(2.085, 0.297, 2.0877, 0.3259);
+  ttedge(2.0877, 0.3259, 2.0823, 0.3432); ttedge(2.0823, 0.3432, 2.069, 0.349); ttedge(2.069, 0.349, 2.043, 0.3385); ttedge(2.043, 0.3385, 2.008, 0.307); ttedge(2.008, 0.307, 2, 0.3075); ttedge(2, 0.3075, 1.999, 0.316);
+  ttedge(1.999, 0.316, 2.0331, 0.3521); ttedge(2.0331, 0.3521, 2.0635, 0.3765); ttedge(2.0635, 0.3765, 2.0916, 0.3904); ttedge(2.0916, 0.3904, 2.119, 0.395); ttedge(2.119, 0.395, 2.1437, 0.3895); ttedge(2.1437, 0.3895, 2.158, 0.373);
+  ttedge(2.158, 0.373, 2.1625, 0.3453); ttedge(2.1625, 0.3453, 2.158, 0.306); ttedge(2.158, 0.306, 2.116, 0.089); ttedge(2.116, 0.089, 2.1135, 0.0645); ttedge(2.1135, 0.0645, 2.116, 0.049); ttedge(2.116, 0.049, 2.131, 0.038);
+  ttedge(2.131, 0.038, 2.1565, 0.0485); ttedge(2.1565, 0.0485, 2.189, 0.076); ttedge(2.197, 0.076, 2.197, 0.068); ttedge(2.197, 0.068, 2.1662, 0.0352); ttedge(2.1662, 0.0352, 2.138, 0.011); ttedge(2.138, 0.011, 2.1105, -0.004);
+  ttedge(2.1105, -0.004, 2.082, -0.009); ttedge(2.148, 0.504, 2.1264, 0.5074); ttedge(2.1264, 0.5074, 2.1095, 0.5175); ttedge(2.1095, 0.5175, 2.0986, 0.5341); ttedge(2.0986, 0.5341, 2.095, 0.557); ttedge(2.095, 0.557, 2.0986, 0.5769);
+  ttedge(2.0986, 0.5769, 2.1095, 0.5925); ttedge(2.1095, 0.5925, 2.1264, 0.6026); ttedge(2.1264, 0.6026, 2.148, 0.606); ttedge(2.148, 0.606, 2.1692, 0.6026); ttedge(2.1692, 0.6026, 2.185, 0.5925); ttedge(2.185, 0.5925, 2.1947, 0.5769);
+  ttedge(2.1947, 0.5769, 2.198, 0.557); ttedge(2.198, 0.557, 2.1924, 0.5276); ttedge(2.1924, 0.5276, 2.1758, 0.5099); ttedge(2.1758, 0.5099, 2.148, 0.504); ttedge(2.346, -0.012, 2.304, -0.004); ttedge(2.304, -0.004, 2.2868, 0.0074);
+  ttedge(2.2868, 0.0074, 2.275, 0.0255); ttedge(2.275, 0.0255, 2.27, 0.0516); ttedge(2.27, 0.0516, 2.273, 0.087); ttedge(2.273, 0.087, 2.313, 0.306); ttedge(2.313, 0.306, 2.3161, 0.334); ttedge(2.3161, 0.334, 2.3135, 0.35);
+  ttedge(2.3135, 0.35, 2.3021, 0.3575); ttedge(2.3021, 0.3575, 2.279, 0.36); ttedge(2.279, 0.36, 2.2755, 0.367); ttedge(2.2755, 0.367, 2.279, 0.374); ttedge(2.279, 0.374, 2.3191, 0.3804); ttedge(2.3191, 0.3804, 2.3515, 0.3995);
+  ttedge(2.3515, 0.3995, 2.3766, 0.4271); ttedge(2.3766, 0.4271, 2.395, 0.459); ttedge(2.395, 0.459, 2.405, 0.461); ttedge(2.405, 0.461, 2.413, 0.456); ttedge(2.413, 0.456, 2.351, 0.109); ttedge(2.351, 0.109, 2.3487, 0.0769);
+  ttedge(2.3487, 0.0769, 2.356, 0.0545); ttedge(2.356, 0.0545, 2.3727, 0.0414); ttedge(2.3727, 0.0414, 2.399, 0.037); ttedge(2.399, 0.037, 2.4435, 0.0475); ttedge(2.4435, 0.0475, 2.487, 0.077); ttedge(2.487, 0.077, 2.4935, 0.075);
+  ttedge(2.4935, 0.075, 2.495, 0.068); ttedge(2.495, 0.068, 2.4525, 0.0311); ttedge(2.4525, 0.0311, 2.415, 0.0065); ttedge(2.415, 0.0065, 2.3803, -0.0074); ttedge(2.3803, -0.0074, 2.346, -0.012); ttedge(2.496, 0.339, 2.4897, 0.3396);
+  ttedge(2.4897, 0.3396, 2.475, 0.3415); ttedge(2.475, 0.3415, 2.4295, 0.347); ttedge(2.4295, 0.347, 2.376, 0.35); ttedge(2.376, 0.35, 2.378, 0.377); ttedge(2.378, 0.377, 2.438, 0.379); ttedge(2.438, 0.379, 2.4895, 0.383);
+  ttedge(2.4895, 0.383, 2.5086, 0.3845); ttedge(2.5086, 0.3845, 2.521, 0.385); ttedge(2.521, 0.385, 2.5275, 0.3815); ttedge(2.5275, 0.3815, 2.528, 0.374); ttedge(2.528, 0.374, 2.5165, 0.3525); ttedge(2.5165, 0.3525, 2.5061, 0.3424);
+  ttedge(2.5061, 0.3424, 2.496, 0.339); ttedge(2.582, -0.008, 2.558, -0.006); ttedge(2.558, -0.006, 2.552, -0.001); ttedge(2.552, -0.001, 2.5534, 0.0076); ttedge(2.5534, 0.0076, 2.5575, 0.0255); ttedge(2.5575, 0.0255, 2.567, 0.074);
+  ttedge(2.567, 0.074, 2.664, 0.599); ttedge(2.664, 0.599, 2.6666, 0.6345); ttedge(2.6666, 0.6345, 2.6585, 0.653); ttedge(2.6585, 0.653, 2.6376, 0.6552); ttedge(2.6376, 0.6552, 2.602, 0.642); ttedge(2.602, 0.642, 2.596, 0.646);
+  ttedge(2.596, 0.646, 2.598, 0.653); ttedge(2.598, 0.653, 2.744, 0.725); ttedge(2.744, 0.725, 2.753, 0.723); ttedge(2.753, 0.723, 2.756, 0.717); ttedge(2.756, 0.717, 2.63, 0.01); ttedge(2.63, 0.01, 2.6155, -0.0035);
+  ttedge(2.6155, -0.0035, 2.582, -0.008); ttedge(2.839, -0.009, 2.8144, -0.003); ttedge(2.8144, -0.003, 2.8005, 0.015); ttedge(2.8005, 0.015, 2.7964, 0.0455); ttedge(2.7964, 0.0455, 2.801, 0.089); ttedge(2.801, 0.089, 2.83, 0.248);
+  ttedge(2.83, 0.248, 2.8355, 0.2924); ttedge(2.8355, 0.2924, 2.832, 0.3235); ttedge(2.832, 0.3235, 2.82, 0.3419); ttedge(2.82, 0.3419, 2.8, 0.348); ttedge(2.8, 0.348, 2.7694, 0.3382); ttedge(2.7694, 0.3382, 2.7375, 0.309);
+  ttedge(2.7375, 0.309, 2.706, 0.2609); ttedge(2.706, 0.2609, 2.6765, 0.1945); ttedge(2.6765, 0.1945, 2.6506, 0.1106); ttedge(2.6506, 0.1106, 2.63, 0.01); ttedge(2.63, 0.01, 2.613, 0.011); ttedge(2.613, 0.011, 2.6374, 0.122);
+  ttedge(2.6374, 0.122, 2.6685, 0.217); ttedge(2.6685, 0.217, 2.7058, 0.2941); ttedge(2.7058, 0.2941, 2.7485, 0.3515); ttedge(2.7485, 0.3515, 2.7951, 0.3871); ttedge(2.7951, 0.3871, 2.844, 0.399); ttedge(2.844, 0.399, 2.8803, 0.3911);
+  ttedge(2.8803, 0.3911, 2.903, 0.3675); ttedge(2.903, 0.3675, 2.912, 0.3266); ttedge(2.912, 0.3266, 2.907, 0.267); ttedge(2.907, 0.267, 2.874, 0.089); ttedge(2.874, 0.089, 2.8714, 0.0645); ttedge(2.8714, 0.0645, 2.8735, 0.049);
+  ttedge(2.8735, 0.049, 2.888, 0.038); ttedge(2.888, 0.038, 2.9135, 0.049); ttedge(2.9135, 0.049, 2.945, 0.077); ttedge(2.953, 0.077, 2.953, 0.069); ttedge(2.953, 0.069, 2.923, 0.0361); ttedge(2.923, 0.0361, 2.895, 0.0115);
+  ttedge(2.895, 0.0115, 2.8675, -0.0039); ttedge(2.8675, -0.0039, 2.839, -0.009); ttedge(3.522, -0.009, 3.4968, -0.003); ttedge(3.4968, -0.003, 3.483, 0.015); ttedge(3.483, 0.015, 3.479, 0.0455); ttedge(3.479, 0.0455, 3.483, 0.089);
+  ttedge(3.483, 0.089, 3.513, 0.248); ttedge(3.513, 0.248, 3.518, 0.2924); ttedge(3.518, 0.2924, 3.515, 0.3235); ttedge(3.515, 0.3235, 3.5042, 0.3419); ttedge(3.5042, 0.3419, 3.486, 0.348); ttedge(3.486, 0.348, 3.4588, 0.3385);
+  ttedge(3.4588, 0.3385, 3.429, 0.31); ttedge(3.429, 0.31, 3.3986, 0.2627); ttedge(3.3986, 0.2627, 3.3695, 0.197); ttedge(3.3695, 0.197, 3.3434, 0.1128); ttedge(3.3434, 0.1128, 3.322, 0.01); ttedge(3.322, 0.01, 3.307, 0.011);
+  ttedge(3.307, 0.011, 3.3305, 0.1235); ttedge(3.3305, 0.1235, 3.361, 0.219); ttedge(3.361, 0.219, 3.3975, 0.2959); ttedge(3.3975, 0.2959, 3.439, 0.3525); ttedge(3.439, 0.3525, 3.484, 0.3874); ttedge(3.484, 0.3874, 3.531, 0.399);
+  ttedge(3.531, 0.399, 3.5641, 0.3911); ttedge(3.5641, 0.3911, 3.5855, 0.3675); ttedge(3.5855, 0.3675, 3.5941, 0.3266); ttedge(3.5941, 0.3266, 3.589, 0.267); ttedge(3.589, 0.267, 3.557, 0.089); ttedge(3.557, 0.089, 3.5544, 0.0645);
+  ttedge(3.5544, 0.0645, 3.5565, 0.049); ttedge(3.5565, 0.049, 3.57, 0.038); ttedge(3.57, 0.038, 3.596, 0.049); ttedge(3.596, 0.049, 3.627, 0.077); ttedge(3.635, 0.077, 3.635, 0.069); ttedge(3.635, 0.069, 3.605, 0.0361);
+  ttedge(3.605, 0.0361, 3.577, 0.0115); ttedge(3.577, 0.0115, 3.5497, -0.0039); ttedge(3.5497, -0.0039, 3.522, -0.009); ttedge(3.054, -0.008, 3.03, -0.006); ttedge(3.03, -0.006, 3.024, -0.001); ttedge(3.024, -0.001, 3.0254, 0.0075);
+  ttedge(3.0254, 0.0075, 3.0295, 0.025); ttedge(3.0295, 0.025, 3.039, 0.072); ttedge(3.039, 0.072, 3.08, 0.297); ttedge(3.08, 0.297, 3.0823, 0.3259); ttedge(3.0823, 0.3259, 3.0773, 0.3432); ttedge(3.0773, 0.3432, 3.065, 0.349);
+  ttedge(3.065, 0.349, 3.0385, 0.3385); ttedge(3.0385, 0.3385, 3.003, 0.307); ttedge(3.003, 0.307, 2.9955, 0.3075); ttedge(2.9955, 0.3075, 2.995, 0.316); ttedge(2.995, 0.316, 3.0285, 0.3521); ttedge(3.0285, 0.3521, 3.059, 0.3765);
+  ttedge(3.059, 0.3765, 3.0875, 0.3904); ttedge(3.0875, 0.3904, 3.115, 0.395); ttedge(3.115, 0.395, 3.139, 0.3895); ttedge(3.139, 0.3895, 3.153, 0.373); ttedge(3.153, 0.373, 3.1575, 0.3453); ttedge(3.1575, 0.3453, 3.153, 0.306);
+  ttedge(3.153, 0.306, 3.101, 0.01); ttedge(3.101, 0.01, 3.0873, -0.0035); ttedge(3.0873, -0.0035, 3.054, -0.008); ttedge(3.275, -0.008, 3.252, -0.006); ttedge(3.252, -0.006, 3.246, -0.001); ttedge(3.246, -0.001, 3.2474, 0.0077);
+  ttedge(3.2474, 0.0077, 3.2515, 0.026); ttedge(3.2515, 0.026, 3.261, 0.074); ttedge(3.261, 0.074, 3.293, 0.249); ttedge(3.293, 0.249, 3.2978, 0.2939); ttedge(3.2978, 0.2939, 3.294, 0.3245); ttedge(3.294, 0.3245, 3.2825, 0.3421);
+  ttedge(3.2825, 0.3421, 3.264, 0.348); ttedge(3.264, 0.348, 3.2359, 0.3381); ttedge(3.2359, 0.3381, 3.2055, 0.3085); ttedge(3.2055, 0.3085, 3.175, 0.26); ttedge(3.175, 0.26, 3.1465, 0.1935); ttedge(3.1465, 0.1935, 3.1214, 0.1099);
+  ttedge(3.1214, 0.1099, 3.101, 0.01); ttedge(3.101, 0.01, 3.085, 0.011); ttedge(3.085, 0.011, 3.1077, 0.122); ttedge(3.1077, 0.122, 3.138, 0.217); ttedge(3.138, 0.217, 3.1746, 0.2941); ttedge(3.1746, 0.2941, 3.2165, 0.3515);
+  ttedge(3.2165, 0.3515, 3.2621, 0.3871); ttedge(3.2621, 0.3871, 3.31, 0.399); ttedge(3.31, 0.399, 3.3426, 0.3912); ttedge(3.3426, 0.3912, 3.3645, 0.368); ttedge(3.3645, 0.368, 3.3739, 0.3275); ttedge(3.3739, 0.3275, 3.369, 0.268);
+  ttedge(3.369, 0.268, 3.322, 0.01); ttedge(3.322, 0.01, 3.3093, -0.0035); ttedge(3.3093, -0.0035, 3.275, -0.008); ttedge(3.762, -0.009, 3.7372, -0.0031); ttedge(3.7372, -0.0031, 3.723, 0.0145); ttedge(3.723, 0.0145, 3.7188, 0.0449);
+  ttedge(3.7188, 0.0449, 3.724, 0.089); ttedge(3.724, 0.089, 3.765, 0.297); ttedge(3.765, 0.297, 3.7677, 0.3259); ttedge(3.7677, 0.3259, 3.7623, 0.3432); ttedge(3.7623, 0.3432, 3.749, 0.349); ttedge(3.749, 0.349, 3.723, 0.3385);
+  ttedge(3.723, 0.3385, 3.688, 0.307); ttedge(3.688, 0.307, 3.68, 0.3075); ttedge(3.68, 0.3075, 3.679, 0.316); ttedge(3.679, 0.316, 3.7131, 0.3521); ttedge(3.7131, 0.3521, 3.7435, 0.3765); ttedge(3.7435, 0.3765, 3.7716, 0.3904);
+  ttedge(3.7716, 0.3904, 3.799, 0.395); ttedge(3.799, 0.395, 3.8237, 0.3895); ttedge(3.8237, 0.3895, 3.838, 0.373); ttedge(3.838, 0.373, 3.8425, 0.3453); ttedge(3.8425, 0.3453, 3.838, 0.306); ttedge(3.838, 0.306, 3.796, 0.089);
+  ttedge(3.796, 0.089, 3.7935, 0.0645); ttedge(3.7935, 0.0645, 3.796, 0.049); ttedge(3.796, 0.049, 3.811, 0.038); ttedge(3.811, 0.038, 3.8365, 0.0485); ttedge(3.8365, 0.0485, 3.869, 0.076); ttedge(3.877, 0.076, 3.877, 0.068);
+  ttedge(3.877, 0.068, 3.8462, 0.0352); ttedge(3.8462, 0.0352, 3.818, 0.011); ttedge(3.818, 0.011, 3.7905, -0.004); ttedge(3.7905, -0.004, 3.762, -0.009); ttedge(3.828, 0.504, 3.8064, 0.5074); ttedge(3.8064, 0.5074, 3.7895, 0.5175);
+  ttedge(3.7895, 0.5175, 3.7786, 0.5341); ttedge(3.7786, 0.5341, 3.775, 0.557); ttedge(3.775, 0.557, 3.7786, 0.5769); ttedge(3.7786, 0.5769, 3.7895, 0.5925); ttedge(3.7895, 0.5925, 3.8064, 0.6026); ttedge(3.8064, 0.6026, 3.828, 0.606);
+  ttedge(3.828, 0.606, 3.8493, 0.6026); ttedge(3.8493, 0.6026, 3.865, 0.5925); ttedge(3.865, 0.5925, 3.8748, 0.5769); ttedge(3.8748, 0.5769, 3.878, 0.557); ttedge(3.878, 0.557, 3.8724, 0.5276); ttedge(3.8724, 0.5276, 3.8558, 0.5099);
+  ttedge(3.8558, 0.5099, 3.828, 0.504); ttedge(4.061, -0.013, 4.0209, -0.0083); ttedge(4.0209, -0.0083, 3.9885, 0.006); ttedge(3.9885, 0.006, 3.9635, 0.0281); ttedge(3.9635, 0.0281, 3.9455, 0.0565); ttedge(3.9455, 0.0565, 3.9285, 0.126);
+  ttedge(3.9285, 0.126, 3.933, 0.202); ttedge(3.933, 0.202, 3.9508, 0.2587); ttedge(3.9508, 0.2587, 3.98, 0.307); ttedge(3.98, 0.307, 4.018, 0.346); ttedge(4.018, 0.346, 4.062, 0.375); ttedge(4.062, 0.375, 4.1085, 0.393);
+  ttedge(4.1085, 0.393, 4.154, 0.399); ttedge(4.154, 0.399, 4.1985, 0.392); ttedge(4.1985, 0.392, 4.2335, 0.371); ttedge(4.2335, 0.371, 4.2431, 0.355); ttedge(4.2431, 0.355, 4.245, 0.335); ttedge(4.245, 0.335, 4.2325, 0.3055);
+  ttedge(4.2325, 0.3055, 4.2, 0.294); ttedge(4.2, 0.294, 4.181, 0.2971); ttedge(4.181, 0.2971, 4.168, 0.3065); ttedge(4.168, 0.3065, 4.155, 0.335); ttedge(4.155, 0.335, 4.1425, 0.361); ttedge(4.1425, 0.361, 4.1309, 0.37);
+  ttedge(4.1309, 0.37, 4.113, 0.373); ttedge(4.113, 0.373, 4.0894, 0.3685); ttedge(4.0894, 0.3685, 4.0685, 0.355); ttedge(4.0685, 0.355, 4.0506, 0.3339); ttedge(4.0506, 0.3339, 4.036, 0.3065); ttedge(4.036, 0.3065, 4.016, 0.236);
+  ttedge(4.016, 0.236, 4.0101, 0.183); ttedge(4.0101, 0.183, 4.0125, 0.134); ttedge(4.0125, 0.134, 4.0236, 0.0917); ttedge(4.0236, 0.0917, 4.044, 0.059); ttedge(4.044, 0.059, 4.0743, 0.038); ttedge(4.0743, 0.038, 4.115, 0.031);
+  ttedge(4.115, 0.031, 4.1665, 0.042); ttedge(4.1665, 0.042, 4.21, 0.067); ttedge(4.21, 0.067, 4.216, 0.065); ttedge(4.216, 0.065, 4.218, 0.058); ttedge(4.218, 0.058, 4.1786, 0.026); ttedge(4.1786, 0.026, 4.1385, 0.004);
+  ttedge(4.1385, 0.004, 4.0989, -0.0088); ttedge(4.0989, -0.0088, 4.061, -0.013); ttedge(4.5, 0, 4.496, 0.006); ttedge(4.496, 0.006, 4.5, 0.012); ttedge(4.5, 0.012, 4.5267, 0.0134); ttedge(4.5267, 0.0134, 4.547, 0.0175);
+  ttedge(4.547, 0.0175, 4.572, 0.038); ttedge(4.572, 0.038, 4.5793, 0.0563); ttedge(4.5793, 0.0563, 4.585, 0.081); ttedge(4.585, 0.081, 4.667, 0.544); ttedge(4.667, 0.544, 4.6703, 0.5694); ttedge(4.6703, 0.5694, 4.67, 0.5875);
+  ttedge(4.67, 0.5875, 4.6545, 0.6075); ttedge(4.6545, 0.6075, 4.6369, 0.6116); ttedge(4.6369, 0.6116, 4.611, 0.613); ttedge(4.611, 0.613, 4.607, 0.619); ttedge(4.607, 0.619, 4.611, 0.625); ttedge(4.611, 0.625, 4.6615, 0.6235);
+  ttedge(4.6615, 0.6235, 4.722, 0.622); ttedge(4.722, 0.622, 4.777, 0.625); ttedge(4.777, 0.625, 4.829, 0.628); ttedge(4.829, 0.628, 4.8861, 0.6241); ttedge(4.8861, 0.6241, 4.9306, 0.6124); ttedge(4.9306, 0.6124, 4.9625, 0.593);
+  ttedge(4.9625, 0.593, 4.9826, 0.5661); ttedge(4.9826, 0.5661, 4.9914, 0.5321); ttedge(4.9914, 0.5321, 4.989, 0.491); ttedge(4.989, 0.491, 4.9718, 0.4385); ttedge(4.9718, 0.4385, 4.94, 0.393); ttedge(4.94, 0.393, 4.8967, 0.3558);
+  ttedge(4.8967, 0.3558, 4.845, 0.328); ttedge(4.845, 0.328, 4.7877, 0.3108); ttedge(4.7877, 0.3108, 4.728, 0.305); ttedge(4.728, 0.305, 4.7125, 0.3055); ttedge(4.7125, 0.3055, 4.7, 0.307); ttedge(4.7, 0.307, 4.705, 0.336);
+  ttedge(4.705, 0.336, 4.726, 0.3315); ttedge(4.726, 0.3315, 4.748, 0.33); ttedge(4.748, 0.33, 4.8064, 0.3379); ttedge(4.8064, 0.3379, 4.8495, 0.3615); ttedge(4.8495, 0.3615, 4.8791, 0.4034); ttedge(4.8791, 0.4034, 4.897, 0.466);
+  ttedge(4.897, 0.466, 4.9023, 0.5136); ttedge(4.9023, 0.5136, 4.898, 0.5505); ttedge(4.898, 0.5505, 4.8857, 0.5775); ttedge(4.8857, 0.5775, 4.867, 0.5955); ttedge(4.867, 0.5955, 4.843, 0.6056); ttedge(4.843, 0.6056, 4.815, 0.609);
+  ttedge(4.815, 0.609, 4.7815, 0.606); ttedge(4.7815, 0.606, 4.7635, 0.589); ttedge(4.7635, 0.589, 4.7571, 0.5703); ttedge(4.7571, 0.5703, 4.751, 0.542); ttedge(4.751, 0.542, 4.669, 0.081); ttedge(4.669, 0.081, 4.6658, 0.0563);
+  ttedge(4.6658, 0.0563, 4.666, 0.038); ttedge(4.666, 0.038, 4.6815, 0.0175); ttedge(4.6815, 0.0175, 4.6989, 0.0134); ttedge(4.6989, 0.0134, 4.724, 0.012); ttedge(4.724, 0.012, 4.728, 0.006); ttedge(4.728, 0.006, 4.725, 0);
+  ttedge(4.725, 0, 4.674, 0.001); ttedge(4.674, 0.001, 4.613, 0.002); ttedge(4.613, 0.002, 4.552, 0.001); ttedge(4.552, 0.001, 4.5, 0); ttedge(4.949, 0, 4.9324, 0.0085); ttedge(4.9324, 0.0085, 4.9105, 0.034);
+  ttedge(4.9105, 0.034, 4.884, 0.0774); ttedge(4.884, 0.0774, 4.8535, 0.1395); ttedge(4.8535, 0.1395, 4.8196, 0.2209); ttedge(4.8196, 0.2209, 4.783, 0.322); ttedge(4.783, 0.322, 4.853, 0.346); ttedge(4.853, 0.346, 4.8857, 0.2684);
+  ttedge(4.8857, 0.2684, 4.9157, 0.2024); ttedge(4.9157, 0.2024, 4.943, 0.148); ttedge(4.943, 0.148, 4.9807, 0.0854); ttedge(4.9807, 0.0854, 5.016, 0.0435); ttedge(5.016, 0.0435, 5.0503, 0.0199); ttedge(5.0503, 0.0199, 5.085, 0.012);
+  ttedge(5.085, 0.012, 5.088, 0.006); ttedge(5.088, 0.006, 5.085, 0); ttedge(5.25, -0.012, 5.2, -0.0049); ttedge(5.2, -0.0049, 5.162, 0.0165); ttedge(5.162, 0.0165, 5.1356, 0.0491); ttedge(5.1356, 0.0491, 5.1205, 0.09);
+  ttedge(5.1205, 0.09, 5.1159, 0.1363); ttedge(5.1159, 0.1363, 5.121, 0.185); ttedge(5.121, 0.185, 5.1315, 0.2231); ttedge(5.1315, 0.2231, 5.149, 0.2615); ttedge(5.149, 0.2615, 5.2015, 0.331); ttedge(5.2015, 0.331, 5.2351, 0.3589);
+  ttedge(5.2351, 0.3589, 5.273, 0.3805); ttedge(5.273, 0.3805, 5.3145, 0.3944); ttedge(5.3145, 0.3944, 5.359, 0.399); ttedge(5.359, 0.399, 5.3931, 0.3955); ttedge(5.3931, 0.3955, 5.4175, 0.385); ttedge(5.4175, 0.385, 5.4314, 0.368);
+  ttedge(5.4314, 0.368, 5.434, 0.345); ttedge(5.434, 0.345, 5.4259, 0.3204); ttedge(5.4259, 0.3204, 5.4075, 0.2965); ttedge(5.4075, 0.2965, 5.3803, 0.2742); ttedge(5.3803, 0.2742, 5.3455, 0.2545); ttedge(5.3455, 0.2545, 5.26, 0.223);
+  ttedge(5.26, 0.223, 5.163, 0.204); ttedge(5.163, 0.204, 5.165, 0.217); ttedge(5.165, 0.217, 5.2321, 0.2316); ttedge(5.2321, 0.2316, 5.2875, 0.2535); ttedge(5.2875, 0.2535, 5.3266, 0.2839); ttedge(5.3266, 0.2839, 5.345, 0.324);
+  ttedge(5.345, 0.324, 5.346, 0.345); ttedge(5.346, 0.345, 5.339, 0.36); ttedge(5.339, 0.36, 5.309, 0.372); ttedge(5.309, 0.372, 5.2843, 0.3669); ttedge(5.2843, 0.3669, 5.262, 0.3515); ttedge(5.262, 0.3515, 5.2426, 0.3274);
+  ttedge(5.2426, 0.3274, 5.2265, 0.296); ttedge(5.2265, 0.296, 5.205, 0.218); ttedge(5.205, 0.218, 5.2001, 0.1676); ttedge(5.2001, 0.1676, 5.2035, 0.1225); ttedge(5.2035, 0.1225, 5.2154, 0.0843); ttedge(5.2154, 0.0843, 5.236, 0.0545);
+  ttedge(5.236, 0.0545, 5.265, 0.0354); ttedge(5.265, 0.0354, 5.302, 0.029); ttedge(5.302, 0.029, 5.348, 0.036); ttedge(5.348, 0.036, 5.396, 0.06); ttedge(5.396, 0.06, 5.4015, 0.058); ttedge(5.4015, 0.058, 5.403, 0.052);
+  ttedge(5.403, 0.052, 5.3647, 0.0221); ttedge(5.3647, 0.0221, 5.326, 0.0025); ttedge(5.326, 0.0025, 5.2875, -0.0084); ttedge(5.2875, -0.0084, 5.25, -0.012); ttedge(5.632, -0.013, 5.6021, -0.0085); ttedge(5.6021, -0.0085, 5.5765, 0.005);
+  ttedge(5.5765, 0.005, 5.5415, 0.0515); ttedge(5.5415, 0.0515, 5.5336, 0.0811); ttedge(5.5336, 0.0811, 5.533, 0.113); ttedge(5.533, 0.113, 5.542, 0.1557); ttedge(5.542, 0.1557, 5.561, 0.2); ttedge(5.561, 0.2, 5.606, 0.292);
+  ttedge(5.606, 0.292, 5.6125, 0.3125); ttedge(5.6125, 0.3125, 5.601, 0.319); ttedge(5.552, 0.319, 5.513, 0.3145); ttedge(5.513, 0.3145, 5.491, 0.3); ttedge(5.491, 0.3, 5.477, 0.273); ttedge(5.477, 0.273, 5.469, 0.27);
+  ttedge(5.469, 0.27, 5.465, 0.276); ttedge(5.465, 0.276, 5.4793, 0.3142); ttedge(5.4793, 0.3142, 5.492, 0.343); ttedge(5.492, 0.343, 5.5054, 0.3635); ttedge(5.5054, 0.3635, 5.5215, 0.377); ttedge(5.5215, 0.377, 5.568, 0.387);
+  ttedge(5.66, 0.387, 5.67, 0.385); ttedge(5.67, 0.385, 5.668, 0.375); ttedge(5.668, 0.375, 5.6285, 0.2725); ttedge(5.6285, 0.2725, 5.6124, 0.2216); ttedge(5.6124, 0.2216, 5.603, 0.178); ttedge(5.603, 0.178, 5.6021, 0.1263);
+  ttedge(5.6021, 0.1263, 5.6155, 0.087); ttedge(5.6155, 0.087, 5.6404, 0.0622); ttedge(5.6404, 0.0622, 5.674, 0.054); ttedge(5.674, 0.054, 5.7026, 0.0585); ttedge(5.7026, 0.0585, 5.7305, 0.072); ttedge(5.7305, 0.072, 5.7564, 0.0935);
+  ttedge(5.7564, 0.0935, 5.779, 0.122); ttedge(5.779, 0.122, 5.7968, 0.157); ttedge(5.7968, 0.157, 5.808, 0.198); ttedge(5.808, 0.198, 5.8105, 0.2485); ttedge(5.8105, 0.2485, 5.7985, 0.281); ttedge(5.7985, 0.281, 5.779, 0.306);
+  ttedge(5.779, 0.306, 5.762, 0.326); ttedge(5.762, 0.326, 5.754, 0.352); ttedge(5.754, 0.352, 5.7577, 0.3725); ttedge(5.7577, 0.3725, 5.769, 0.386); ttedge(5.769, 0.386, 5.803, 0.396); ttedge(5.803, 0.396, 5.8225, 0.3924);
+  ttedge(5.8225, 0.3924, 5.837, 0.3815); ttedge(5.837, 0.3815, 5.8469, 0.3631); ttedge(5.8469, 0.3631, 5.8525, 0.337); ttedge(5.8525, 0.337, 5.8539, 0.303); ttedge(5.8539, 0.303, 5.851, 0.261); ttedge(5.851, 0.261, 5.8404, 0.2056);
+  ttedge(5.8404, 0.2056, 5.8225, 0.1535); ttedge(5.8225, 0.1535, 5.7984, 0.1064); ttedge(5.7984, 0.1064, 5.769, 0.066); ttedge(5.769, 0.066, 5.7361, 0.033); ttedge(5.7361, 0.033, 5.7015, 0.008); ttedge(5.7015, 0.008, 5.6664, -0.0077);
+  ttedge(5.6664, -0.0077, 5.632, -0.013); ttedge(6.044, -0.012, 5.994, -0.0049); ttedge(5.994, -0.0049, 5.956, 0.0165); ttedge(5.956, 0.0165, 5.9296, 0.0491); ttedge(5.9296, 0.0491, 5.9145, 0.09); ttedge(5.9145, 0.09, 5.9099, 0.1363);
+  ttedge(5.9099, 0.1363, 5.915, 0.185); ttedge(5.915, 0.185, 5.9255, 0.2231); ttedge(5.9255, 0.2231, 5.943, 0.2615); ttedge(5.943, 0.2615, 5.9955, 0.331); ttedge(5.9955, 0.331, 6.0291, 0.3589); ttedge(6.0291, 0.3589, 6.067, 0.3805);
+  ttedge(6.067, 0.3805, 6.1085, 0.3944); ttedge(6.1085, 0.3944, 6.153, 0.399); ttedge(6.153, 0.399, 6.1871, 0.3955); ttedge(6.1871, 0.3955, 6.2115, 0.385); ttedge(6.2115, 0.385, 6.2254, 0.368); ttedge(6.2254, 0.368, 6.228, 0.345);
+  ttedge(6.228, 0.345, 6.2199, 0.3204); ttedge(6.2199, 0.3204, 6.2015, 0.2965); ttedge(6.2015, 0.2965, 6.1742, 0.2742); ttedge(6.1742, 0.2742, 6.1395, 0.2545); ttedge(6.1395, 0.2545, 6.054, 0.223); ttedge(6.054, 0.223, 5.957, 0.204);
+  ttedge(5.957, 0.204, 5.959, 0.217); ttedge(5.959, 0.217, 6.0261, 0.2316); ttedge(6.0261, 0.2316, 6.0815, 0.2535); ttedge(6.0815, 0.2535, 6.1206, 0.2839); ttedge(6.1206, 0.2839, 6.139, 0.324); ttedge(6.139, 0.324, 6.14, 0.345);
+  ttedge(6.14, 0.345, 6.133, 0.36); ttedge(6.133, 0.36, 6.103, 0.372); ttedge(6.103, 0.372, 6.0782, 0.3669); ttedge(6.0782, 0.3669, 6.056, 0.3515); ttedge(6.056, 0.3515, 6.0366, 0.3274); ttedge(6.0366, 0.3274, 6.0205, 0.296);
+  ttedge(6.0205, 0.296, 5.999, 0.218); ttedge(5.999, 0.218, 5.9941, 0.1676); ttedge(5.9941, 0.1676, 5.9975, 0.1225); ttedge(5.9975, 0.1225, 6.0094, 0.0843); ttedge(6.0094, 0.0843, 6.03, 0.0545); ttedge(6.03, 0.0545, 6.059, 0.0354);
+  ttedge(6.059, 0.0354, 6.096, 0.029); ttedge(6.096, 0.029, 6.142, 0.036); ttedge(6.142, 0.036, 6.19, 0.06); ttedge(6.19, 0.06, 6.1955, 0.058); ttedge(6.1955, 0.058, 6.197, 0.052); ttedge(6.197, 0.052, 6.1588, 0.0221);
+  ttedge(6.1588, 0.0221, 6.12, 0.0025); ttedge(6.12, 0.0025, 6.0815, -0.0084); ttedge(6.0815, -0.0084, 6.044, -0.012); ttedge(6.363, 0.01, 6.353, 0.011); ttedge(6.353, 0.011, 6.3765, 0.1155); ttedge(6.3765, 0.1155, 6.4065, 0.219);
+  ttedge(6.4065, 0.219, 6.443, 0.3085); ttedge(6.443, 0.3085, 6.4636, 0.344); ttedge(6.4636, 0.344, 6.4855, 0.3715); ttedge(6.4855, 0.3715, 6.5084, 0.3891); ttedge(6.5084, 0.3891, 6.532, 0.395); ttedge(6.532, 0.395, 6.563, 0.387);
+  ttedge(6.563, 0.387, 6.589, 0.3655); ttedge(6.589, 0.3655, 6.5957, 0.3514); ttedge(6.5957, 0.3514, 6.596, 0.336); ttedge(6.596, 0.336, 6.5835, 0.311); ttedge(6.5835, 0.311, 6.556, 0.299); ttedge(6.556, 0.299, 6.5315, 0.307);
+  ttedge(6.5315, 0.307, 6.5135, 0.323); ttedge(6.5135, 0.323, 6.495, 0.331); ttedge(6.495, 0.331, 6.4822, 0.3254); ttedge(6.4822, 0.3254, 6.468, 0.3085); ttedge(6.468, 0.3085, 6.4527, 0.2826); ttedge(6.4527, 0.2826, 6.437, 0.25);
+  ttedge(6.437, 0.25, 6.4065, 0.171); ttedge(6.4065, 0.171, 6.381, 0.0855); ttedge(6.381, 0.0855, 6.363, 0.01); ttedge(6.316, -0.008, 6.292, -0.006); ttedge(6.292, -0.006, 6.286, -0.001); ttedge(6.286, -0.001, 6.2875, 0.0077);
+  ttedge(6.2875, 0.0077, 6.292, 0.026); ttedge(6.292, 0.026, 6.302, 0.074); ttedge(6.302, 0.074, 6.34, 0.284); ttedge(6.34, 0.284, 6.3435, 0.323); ttedge(6.3435, 0.323, 6.337, 0.343); ttedge(6.337, 0.343, 6.324, 0.349);
+  ttedge(6.324, 0.349, 6.298, 0.3385); ttedge(6.298, 0.3385, 6.265, 0.31); ttedge(6.265, 0.31, 6.258, 0.311); ttedge(6.258, 0.311, 6.257, 0.319); ttedge(6.257, 0.319, 6.2895, 0.3535); ttedge(6.2895, 0.3535, 6.319, 0.377);
+  ttedge(6.319, 0.377, 6.3468, 0.3905); ttedge(6.3468, 0.3905, 6.374, 0.395); ttedge(6.374, 0.395, 6.4055, 0.3845); ttedge(6.4055, 0.3845, 6.418, 0.3515); ttedge(6.418, 0.3515, 6.418, 0.3254); ttedge(6.418, 0.3254, 6.414, 0.292);
+  ttedge(6.414, 0.292, 6.363, 0.01); ttedge(6.363, 0.01, 6.3502, -0.0035); ttedge(6.3502, -0.0035, 6.316, -0.008); ttedge(6.74, -0.013, 6.6908, -0.0065); ttedge(6.6908, -0.0065, 6.655, 0.013); ttedge(6.655, 0.013, 6.6353, 0.0437);
+  ttedge(6.6353, 0.0437, 6.634, 0.084); ttedge(6.634, 0.084, 6.73, 0.599); ttedge(6.73, 0.599, 6.7319, 0.6345); ttedge(6.7319, 0.6345, 6.7235, 0.653); ttedge(6.7235, 0.653, 6.7029, 0.6552); ttedge(6.7029, 0.6552, 6.668, 0.642);
+  ttedge(6.668, 0.642, 6.662, 0.646); ttedge(6.662, 0.646, 6.664, 0.653); ttedge(6.664, 0.653, 6.81, 0.725); ttedge(6.81, 0.725, 6.818, 0.723); ttedge(6.818, 0.723, 6.821, 0.717); ttedge(6.821, 0.717, 6.71, 0.096);
+  ttedge(6.71, 0.096, 6.7105, 0.0633); ttedge(6.7105, 0.0633, 6.724, 0.037); ttedge(6.724, 0.037, 6.7475, 0.0198); ttedge(6.7475, 0.0198, 6.778, 0.014); ttedge(6.778, 0.014, 6.8086, 0.02); ttedge(6.8086, 0.02, 6.8385, 0.038);
+  ttedge(6.8385, 0.038, 6.8666, 0.0676); ttedge(6.8666, 0.0676, 6.892, 0.1085); ttedge(6.892, 0.1085, 6.9125, 0.1596); ttedge(6.9125, 0.1596, 6.926, 0.22); ttedge(6.926, 0.22, 6.9315, 0.28); ttedge(6.9315, 0.28, 6.9175, 0.323);
+  ttedge(6.9175, 0.323, 6.9031, 0.335); ttedge(6.9031, 0.335, 6.883, 0.339); ttedge(6.883, 0.339, 6.8457, 0.3314); ttedge(6.8457, 0.3314, 6.81, 0.3085); ttedge(6.81, 0.3085, 6.7774, 0.2719); ttedge(6.7774, 0.2719, 6.7495, 0.223);
+  ttedge(6.7495, 0.223, 6.7269, 0.1638); ttedge(6.7269, 0.1638, 6.71, 0.096); ttedge(6.71, 0.096, 6.701, 0.116); ttedge(6.701, 0.116, 6.7134, 0.1716); ttedge(6.7134, 0.1716, 6.7325, 0.2245); ttedge(6.7325, 0.2245, 6.7574, 0.2729);
+  ttedge(6.7574, 0.2729, 6.787, 0.315); ttedge(6.787, 0.315, 6.8204, 0.3499); ttedge(6.8204, 0.3499, 6.8565, 0.3765); ttedge(6.8565, 0.3765, 6.8946, 0.3934); ttedge(6.8946, 0.3934, 6.934, 0.399); ttedge(6.934, 0.399, 6.9748, 0.3886);
+  ttedge(6.9748, 0.3886, 7.003, 0.3575); ttedge(7.003, 0.3575, 7.0165, 0.3101); ttedge(7.0165, 0.3101, 7.013, 0.251); ttedge(7.013, 0.251, 6.9964, 0.1899); ttedge(6.9964, 0.1899, 6.9705, 0.1365); ttedge(6.9705, 0.1365, 6.9375, 0.0911);
+  ttedge(6.9375, 0.0911, 6.8995, 0.054); ttedge(6.8995, 0.054, 6.8586, 0.025); ttedge(6.8586, 0.025, 6.817, 0.004); ttedge(6.817, 0.004, 6.7767, -0.0088); ttedge(6.7767, -0.0088, 6.74, -0.013);
+  TTCAP = 0.628;
+);
+gtitle_data();
+
+function gsx(x) ( G_OX + x * G_SC; );
+function gsy(y) ( y * G_SC; );
+function gclamp(x, a, b) ( min(b, max(a, x)); );
+
+function grspan(qx0, qy0, qx1, qy1, qrad, yc) local(dy, ins) (
+  dy = yc < qy0 + qrad ? qy0 + qrad - yc : yc > qy1 - qrad ? yc - (qy1 - qrad) : 0;
+  G_RC = max(0, min(1, qrad - dy + 0.5));
+  dy = min(qrad, dy);
+  ins = qrad - sqrt(max(0, qrad * qrad - dy * dy));
+  G_RL = qx0 + ins; G_RR = qx1 - ins;
+);
+
+function gspan(lx, rx, j, a) local(lc, rc) (
+  lc = ceil(lx); rc = floor(rx);
+  rc >= lc ? (
+    gfx_a = a; rc > lc ? gfx_rect(lc, j, rc - lc, 1);
+    lc - lx > 0 ? ( gfx_a = a * (lc - lx); gfx_rect(lc - 1, j, 1, 1); );
+    rx - rc > 0 ? ( gfx_a = a * (rx - rc); gfx_rect(rc, j, 1, 1); );
+  ) : rx > lx ? ( gfx_a = a * (rx - lx); gfx_rect(floor(lx), j, 1, 1); );
+);
+
+function gfrr(qx0, qy0, qx1, qy1, qrad, cr, cg, cb, a0) local(j) (
+  qx0 = floor(qx0 + 0.5); qy0 = floor(qy0 + 0.5); qx1 = floor(qx1 + 0.5); qy1 = floor(qy1 + 0.5);
+  qrad = max(0, min(qrad, min(qy1 - qy0, qx1 - qx0) * 0.5));
+  gfx_set(cr, cg, cb, a0);
+  j = qy0;
+  loop(qy1 - qy0,
+    grspan(qx0, qy0, qx1, qy1, qrad, j + 0.5);
+    G_RC > 0 ? gspan(G_RL, G_RR, j, a0 * G_RC);
+    j += 1;
+  );
+  gfx_a = 1;
+);
+
+function gbord(qx0, qy0, qx1, qy1, qrad, t, cr, cg, cb, a0) local(j, bl0, orr, oc, il, ir, ic) (
+  qx0 = floor(qx0 + 0.5); qy0 = floor(qy0 + 0.5); qx1 = floor(qx1 + 0.5); qy1 = floor(qy1 + 0.5);
+  qrad = max(0, min(qrad, min(qy1 - qy0, qx1 - qx0) * 0.5));
+  gfx_set(cr, cg, cb, a0);
+  j = qy0;
+  loop(qy1 - qy0,
+    grspan(qx0, qy0, qx1, qy1, qrad, j + 0.5); bl0 = G_RL; orr = G_RR; oc = G_RC;
+    (j + 0.5 > qy0 + t && j + 0.5 < qy1 - t) ? (
+      grspan(qx0 + t, qy0 + t, qx1 - t, qy1 - t, max(0, qrad - t), j + 0.5); il = G_RL; ir = G_RR; ic = G_RC;
+    ) : ( ic = 0; );
+    oc > 0 ? (
+      ic <= 0 ? gspan(bl0, orr, j, a0 * oc) : (
+        gspan(bl0, il, j, a0 * oc);
+        gspan(ir, orr, j, a0 * oc);
+        oc - ic > 0.004 ? gspan(il, ir, j, a0 * (oc - ic));
+      );
+    );
+    j += 1;
+  );
+  gfx_a = 1;
+);
+
+function gtext(x, y, s, fnt, r, g, b, a, ctr) local(tw, th) (
+  gfx_setfont(fnt);
+  gfx_set(r, g, b, a);
+  gfx_measurestr(s, tw, th);
+  gfx_x = ctr === 1 ? gsx(x) - tw * 0.5 : ctr === 2 ? gsx(x) - tw : gsx(x);
+  gfx_y = gsy(y) - th * 0.5;
+  gfx_drawstr(s);
+);
+
+function gann(cx, cy, ri, ro, aa, ab, cr, cg, cb, al) local(py, px, dy, dx, hwo, hwi, d, cv, th, ca, x0, x1, x2, x3) (
+  py = floor(cy - ro - 1);
+  loop(ceil(2 * ro + 3),
+    dy = py + 0.5 - cy;
+    hwo = sqrt(max(0, (ro + 0.5) * (ro + 0.5) - dy * dy));
+    hwo > 0 ? (
+      hwi = ri > 0.5 ? sqrt(max(0, (ri - 0.5) * (ri - 0.5) - dy * dy)) : 0;
+      x0 = floor(cx - hwo); x1 = ceil(cx - hwi); x2 = floor(cx + hwi); x3 = ceil(cx + hwo);
+      hwi <= 0 ? x1 = x3 + 1;
+      px = x0;
+      while (px <= x3) (
+        dx = px + 0.5 - cx;
+        d = sqrt(dx * dx + dy * dy);
+        cv = min(1, min(ro - d + 0.5, d - ri + 0.5));
+        cv > 0 ? (
+          th = atan2(dx, -dy);
+          ca = min(1, min((th - aa) * d + 0.5, (ab - th) * d + 0.5));
+          ca > 0 ? (
+            gfx_set(cr, cg, cb, al * cv * ca);
+            gfx_rect(px, py, 1, 1);
+          );
+        );
+        px += 1;
+        (px > x1 && px < x2) ? px = x2;
+      );
+    );
+    py += 1;
+  );
+  gfx_a = 1;
+);
+
+function gbar(x0, y0, x1, y1, w) local(dx, dy, ll, hw, bx0, by0, bx1, by1, px, py, qx, qy, t, ex, ey, d, cv, cr, cg, cb, ca) (
+  cr = gfx_r; cg = gfx_g; cb = gfx_b; ca = gfx_a;
+  dx = x1 - x0; dy = y1 - y0; ll = max(0.000001, dx * dx + dy * dy);
+  hw = w * 0.5;
+  bx0 = floor(min(x0, x1) - hw - 1); bx1 = ceil(max(x0, x1) + hw + 1);
+  by0 = floor(min(y0, y1) - hw - 1); by1 = ceil(max(y0, y1) + hw + 1);
+  py = by0;
+  while (py <= by1) (
+    px = bx0;
+    while (px <= bx1) (
+      qx = px + 0.5; qy = py + 0.5;
+      t = max(0, min(1, ((qx - x0) * dx + (qy - y0) * dy) / ll));
+      ex = qx - (x0 + t * dx); ey = qy - (y0 + t * dy);
+      d = sqrt(ex * ex + ey * ey);
+      cv = min(1, hw - d + 0.5);
+      cv > 0 ? ( gfx_set(cr, cg, cb, ca * cv); gfx_rect(px, py, 1, 1); );
+      px += 1;
+    );
+    py += 1;
+  );
+  gfx_set(cr, cg, cb, ca);
+);
+
+function gtitle(sid, x, y, cap, r, g, b) local(s, x0, yb, bx, w, py, py1, k, ye, e, n, i, j, t, td, wd, wp, xa, a, bb, ia, ib, c, y0, y1)
+(
+  s = cap * G_SC / TTCAP;
+  x0 = gsx(x); yb = gsy(y);
+  bx = floor(x0); w = ceil(TTW[sid] * s) + 3;
+  py = floor(yb - TTY1[sid] * s) - 1; py1 = ceil(yb - TTY0[sid] * s) + 1;
+  memset(TTC, 0, w + 2);
+  while (py <= py1) (
+    k = 0;
+    loop(8,
+      ye = (yb - (py + (k + 0.5) / 8)) / s;
+      n = 0; e = TTE + 4 * TTO[sid];
+      loop(TTN[sid],
+        y0 = e[1]; y1 = e[3];
+        (y0 <= ye) !== (y1 <= ye) ? (
+          t = x0 + (e[0] + (ye - y0) * (e[2] - e[0]) / (y1 - y0)) * s - bx;
+          td = y1 > y0 ? 1 : -1;
+          i = n;
+          while (i > 0 && TTX[i - 1] > t) ( TTX[i] = TTX[i - 1]; TTD[i] = TTD[i - 1]; i -= 1; );
+          TTX[i] = t; TTD[i] = td; n += 1;
+        );
+        e += 4;
+      );
+      wd = 0; j = 0;
+      loop(n,
+        wp = wd; wd += TTD[j];
+        (wp === 0 && wd !== 0) ? xa = TTX[j];
+        (wp !== 0 && wd === 0) ? (
+          a = max(0, xa); bb = min(w, TTX[j]);
+          bb > a ? (
+            ia = floor(a); ib = floor(bb);
+            ia === ib ? TTC[ia] += (bb - a) * 0.125 : (
+              TTC[ia] += (ia + 1 - a) * 0.125;
+              i = ia + 1; loop(ib - ia - 1, TTC[i] += 0.125; i += 1;);
+              TTC[ib] += (bb - ib) * 0.125;
+            );
+          );
+        );
+        j += 1;
+      );
+      k += 1;
+    );
+    i = 0;
+    loop(w + 1,
+      c = TTC[i];
+      c > 0.004 ? ( gfx_set(r, g, b, min(1, c)); gfx_rect(bx + i, py, 1, 1); );
+      TTC[i] = 0;
+      i += 1;
+    );
+    py += 1;
+  );
+);
+function gtitle_w(sid, cap) ( TTW[sid] * cap / TTCAP; );
+
+// Themes
+
+function gtheme(t) (
+  t === 1 ? (
+    G_BG0R = 0.165; G_BG0G = 0.078; G_BG0B = 0.063; G_BG1R = 0.071; G_BG1G = 0.067; G_BG1B = 0.063;
+    G_PNR = 0.141; G_PNG = 0.137; G_PNB = 0.141; G_PER = 0.5; G_PEG = 0.45; G_PEB = 0.45;
+    G_BXR = 0.118; G_BXG = 0.051; G_BXB = 0.043; G_ACR = 0.984; G_ACG = 0.302; G_ACB = 0.267;
+    G_A2R = 1; G_A2G = 0.56; G_A2B = 0.52; G_T1R = 0.902; G_T1G = 0.871; G_T1B = 0.871;
+    G_T2R = 0.812; G_T2G = 0.757; G_T2B = 0.757; G_T3R = 0.561; G_T3G = 0.522; G_T3B = 0.518;
+    G_KRR = 0.078; G_KRG = 0.031; G_KRB = 0.031; G_KBR = 0.29; G_KBG = 0.231; G_KBB = 0.22;
+    G_KHR = 0.36; G_KHG = 0.29; G_KHB = 0.28; G_KCR = 0.17; G_KCG = 0.13; G_KCB = 0.125;
+    G_TIR = 0.95; G_TIG = 0.92; G_TIB = 0.92; G_SUR = 0.984; G_SUG = 0.302; G_SUB = 0.267;
+    G_DKR = 0.12; G_DKG = 0.03; G_DKB = 0.03; G_HVR = 0.25; G_HVG = 0.16; G_HVB = 0.15;
+  ) : t === 2 ? (
+    G_BG0R = 0.169; G_BG0G = 0.165; G_BG0B = 0.18; G_BG1R = 0.063; G_BG1G = 0.063; G_BG1B = 0.078;
+    G_PNR = 0.094; G_PNG = 0.09; G_PNB = 0.11; G_PER = 0.45; G_PEG = 0.43; G_PEB = 0.5;
+    G_BXR = 0.075; G_BXG = 0.067; G_BXB = 0.09; G_ACR = 0.624; G_ACG = 0.478; G_ACB = 0.976;
+    G_A2R = 0.79; G_A2G = 0.71; G_A2B = 1; G_T1R = 0.91; G_T1G = 0.906; G_T1B = 0.918;
+    G_T2R = 0.78; G_T2G = 0.776; G_T2B = 0.784; G_T3R = 0.522; G_T3G = 0.518; G_T3B = 0.537;
+    G_KRR = 0.063; G_KRG = 0.063; G_KRB = 0.078; G_KBR = 0.2; G_KBG = 0.2; G_KBB = 0.2;
+    G_KHR = 0.26; G_KHG = 0.26; G_KHB = 0.27; G_KCR = 0.14; G_KCG = 0.14; G_KCB = 0.15;
+    G_TIR = 0.91; G_TIG = 0.906; G_TIB = 0.918; G_SUR = 0.624; G_SUG = 0.478; G_SUB = 0.976;
+    G_DKR = 0.07; G_DKG = 0.04; G_DKB = 0.14; G_HVR = 0.22; G_HVG = 0.21; G_HVB = 0.27;
+  ) : t === 3 ? (
+    G_BG0R = 0.239; G_BG0G = 0.239; G_BG0B = 0.243; G_BG1R = 0.141; G_BG1G = 0.141; G_BG1B = 0.157;
+    G_PNR = 0.188; G_PNG = 0.188; G_PNB = 0.204; G_PER = 0.5; G_PEG = 0.52; G_PEB = 0.56;
+    G_BXR = 0.141; G_BXG = 0.141; G_BXB = 0.157; G_ACR = 0.376; G_ACG = 0.694; G_ACB = 0.925;
+    G_A2R = 0.62; G_A2G = 0.85; G_A2B = 1; G_T1R = 0.902; G_T1G = 0.902; G_T1B = 0.871;
+    G_T2R = 0.824; G_T2G = 0.824; G_T2B = 0.788; G_T3R = 0.557; G_T3G = 0.557; G_T3B = 0.533;
+    G_KRR = 0.102; G_KRG = 0.102; G_KRB = 0.11; G_KBR = 0.255; G_KBG = 0.255; G_KBB = 0.263;
+    G_KHR = 0.32; G_KHG = 0.32; G_KHB = 0.34; G_KCR = 0.18; G_KCG = 0.18; G_KCB = 0.19;
+    G_TIR = 0.902; G_TIG = 0.902; G_TIB = 0.871; G_SUR = 0.376; G_SUG = 0.694; G_SUB = 0.925;
+    G_DKR = 0.03; G_DKG = 0.08; G_DKB = 0.13; G_HVR = 0.2; G_HVG = 0.27; G_HVB = 0.36;
+  ) : t === 4 ? (
+    G_BG0R = 0.165; G_BG0G = 0.18; G_BG0B = 0.227; G_BG1R = 0.075; G_BG1G = 0.09; G_BG1B = 0.145;
+    G_PNR = 0.145; G_PNG = 0.153; G_PNB = 0.2; G_PER = 0.42; G_PEG = 0.46; G_PEB = 0.58;
+    G_BXR = 0.086; G_BXG = 0.122; G_BXB = 0.204; G_ACR = 0.247; G_ACG = 0.588; G_ACB = 0.984;
+    G_A2R = 0.55; G_A2G = 0.75; G_A2B = 1; G_T1R = 0.902; G_T1G = 0.918; G_T1B = 0.965;
+    G_T2R = 0.827; G_T2G = 0.847; G_T2B = 0.922; G_T3R = 0.533; G_T3G = 0.565; G_T3B = 0.659;
+    G_KRR = 0.055; G_KRG = 0.067; G_KRB = 0.102; G_KBR = 0.227; G_KBG = 0.239; G_KBB = 0.263;
+    G_KHR = 0.3; G_KHG = 0.32; G_KHB = 0.37; G_KCR = 0.16; G_KCG = 0.17; G_KCB = 0.21;
+    G_TIR = 0.902; G_TIG = 0.918; G_TIB = 0.965; G_SUR = 0.247; G_SUG = 0.588; G_SUB = 0.984;
+    G_DKR = 0.02; G_DKG = 0.06; G_DKB = 0.16; G_HVR = 0.17; G_HVG = 0.21; G_HVB = 0.32;
+  ) : t === 5 ? (
+    G_BG0R = 0.227; G_BG0G = 0.165; G_BG0B = 0.196; G_BG1R = 0.094; G_BG1G = 0.094; G_BG1B = 0.11;
+    G_PNR = 0.173; G_PNG = 0.173; G_PNB = 0.188; G_PER = 0.52; G_PEG = 0.46; G_PEB = 0.5;
+    G_BXR = 0.125; G_BXG = 0.125; G_BXB = 0.141; G_ACR = 0.961; G_ACG = 0.239; G_ACB = 0.431;
+    G_A2R = 1; G_A2G = 0.6; G_A2B = 0.72; G_T1R = 0.894; G_T1G = 0.847; G_T1B = 0.863;
+    G_T2R = 0.757; G_T2G = 0.675; G_T2B = 0.706; G_T3R = 0.522; G_T3G = 0.471; G_T3B = 0.49;
+    G_KRR = 0.071; G_KRG = 0.071; G_KRB = 0.078; G_KBR = 0.192; G_KBG = 0.196; G_KBB = 0.208;
+    G_KHR = 0.27; G_KHG = 0.27; G_KHB = 0.29; G_KCR = 0.15; G_KCG = 0.15; G_KCB = 0.16;
+    G_TIR = 0.894; G_TIG = 0.847; G_TIB = 0.863; G_SUR = 0.961; G_SUG = 0.239; G_SUB = 0.431;
+    G_DKR = 0.14; G_DKG = 0.02; G_DKB = 0.06; G_HVR = 0.25; G_HVG = 0.17; G_HVB = 0.21;
+  ) : t === 6 ? (
+    G_BG0R = 0.165; G_BG0G = 0.133; G_BG0B = 0.118; G_BG1R = 0.059; G_BG1G = 0.059; G_BG1B = 0.059;
+    G_PNR = 0.094; G_PNG = 0.094; G_PNB = 0.094; G_PER = 0.5; G_PEG = 0.45; G_PEB = 0.42;
+    G_BXR = 0.075; G_BXG = 0.075; G_BXB = 0.075; G_ACR = 0.973; G_ACG = 0.612; G_ACB = 0.459;
+    G_A2R = 1; G_A2G = 0.78; G_A2B = 0.64; G_T1R = 0.925; G_T1G = 0.91; G_T1B = 0.89;
+    G_T2R = 0.847; G_T2G = 0.827; G_T2B = 0.804; G_T3R = 0.549; G_T3G = 0.525; G_T3B = 0.502;
+    G_KRR = 0.039; G_KRG = 0.039; G_KRB = 0.039; G_KBR = 0.165; G_KBG = 0.165; G_KBB = 0.165;
+    G_KHR = 0.24; G_KHG = 0.23; G_KHB = 0.22; G_KCR = 0.13; G_KCG = 0.13; G_KCB = 0.13;
+    G_TIR = 0.925; G_TIG = 0.91; G_TIB = 0.89; G_SUR = 0.973; G_SUG = 0.612; G_SUB = 0.459;
+    G_DKR = 0.14; G_DKG = 0.06; G_DKB = 0.03; G_HVR = 0.24; G_HVG = 0.18; G_HVB = 0.15;
+  );
+);
+
+function gpanel(x, y, w, h, ttl) local(xx, yy, ww, hh, rr) (
+  xx = floor(gsx(x)); yy = floor(gsy(y)); ww = ceil(w * G_SC); hh = ceil(h * G_SC); rr = max(2, floor(10 * G_SC));
+  gfrr(xx + 2, yy + 3, xx + ww + 2, yy + hh + 3, rr, 0, 0, 0, 0.3);
+  gfrr(xx, yy, xx + ww, yy + hh, rr, G_PNR, G_PNG, G_PNB, 0.95);
+  gbord(xx, yy, xx + ww, yy + hh, rr, max(1, floor(G_SC + 0.5)), G_PER, G_PEG, G_PEB, 0.4);
+  strlen(ttl) > 0 ? gtext(x + w * 0.5, y + 16, ttl, 3, G_T2R, G_T2G, G_T2B, 1, 1);
+);
+
+function gsection(x0, x1, y, ttl) local(tw, th, cx) (
+  gfx_setfont(3); gfx_measurestr(ttl, tw, th);
+  cx = (x0 + x1) * 0.5;
+  gtext(cx, y, ttl, 3, G_T2R, G_T2G, G_T2B, 1, 1);
+  gfx_set(G_PER, G_PEG, G_PEB, 0.55);
+  gfx_rect(floor(gsx(x0)), floor(gsy(y)), max(1, floor(gsx(cx) - tw * 0.5 - 10 * G_SC) - floor(gsx(x0))), max(1, floor(G_SC + 0.4)));
+  gfx_rect(ceil(gsx(cx) + tw * 0.5 + 10 * G_SC), floor(gsy(y)), max(1, floor(gsx(x1)) - ceil(gsx(cx) + tw * 0.5 + 10 * G_SC)), max(1, floor(G_SC + 0.4)));
+);
+
+// Controls
+
+function gwx(x) ( 14 + (x - 286) * (1032 / 760); );
+function gctl(k, x, y, ctr, lbl) ( GKX[k] = gwx(x); GKY[k] = y; GKC[k] = ctr; GKL[k] = 400 + k; strcpy(400 + k, lbl); );
+G_R1 = 316; G_R2 = 446;
+gctl(2, 335, G_R1, 0, "TIME"); gctl(7, 407, G_R1, 0, "SIZE"); gctl(20, 479, G_R1, 0, "DIFFUSION");
+gctl(8, 551, G_R1, 0, "QUALITY"); gctl(15, 623, G_R1, 0, "SEED");
+gctl(10, 708, G_R1, 0, "PRE-DELAY"); gctl(9, 780, G_R1, 0, "WIDTH"); gctl(0, 852, G_R1, 0, "DRY");
+gctl(1, 924, G_R1, 0, "WET"); gctl(16, 996, G_R1, 0, "HOLD");
+gctl(3, 327, G_R2, 0, "LOW FREQ"); gctl(4, 393, G_R2, 0.6241961, "LOW MULT");
+gctl(5, 459, G_R2, 0, "HIGH FREQ"); gctl(6, 525, G_R2, 0.6241961, "HIGH MULT");
+gctl(11, 605, G_R2, 0, "LOW FREQ"); gctl(12, 671, G_R2, 0.75, "LOW CUT");
+gctl(13, 737, G_R2, 0, "HIGH FREQ"); gctl(14, 803, G_R2, 0.75, "HIGH CUT");
+gctl(17, 878, G_R2, 0, "AMOUNT"); gctl(18, 942, G_R2, 0, "ATTACK"); gctl(19, 1006, G_R2, 0, "RELEASE");
+G_KRAD = 21;
+G_NP = 21;
+G_NPS = 21;
+G_NPL = 21;
+G_H = 540;
+function glocked(k) ( lockDW >= 0.5 && (k === 0 || k === 1); );
+
+function gpn(i) ( strcpy_substr(#g_pnm, GPS[i], GPO[i], GPL[i]); );
+strcpy(600, "bright and longdark rimba roomlong verblonger hall 01snare room 01snare room 02snare room 03snare room 04snare room 05snare room flexsnare room gatersnare room hitDrums EasyDrums GatedDrums WideGuitar CrunchGuitar JeehaaaGuitar SouthernPiano BodyPiano BrightVocal EasyVocal MellowVocal StraightLarge ChurchSubtlePresenceOutdoorsRoomy SnareHallMuddy factoryEcho2000 ms HallBackgroundFar GuitarNylonPoint-to-pointRumbleLightpipeTalkin HeadMove AsideAmalgamaDrum BoothFrozen RoomBass AcousticsOpenverbZildjansTimpanoRoom vocalsLongVerb 1LongVerb 2RoomSlap1Slap2Dreaming1Dreaming2Funking1Funking2Ahead1FusedEcho[125] Speedy J kick[125] Triplet delay[130] 1/8 Hi rev. 2[130] 303 Accentizer[130] 4/4 Hi reverse[130] Speedy J kick[130] Swing'ya hats[135] Speedy J kick[135] Tom Twister[140] Speedy J kickBreath of bass-HOLDFrom rim to dustNicht so zimperlich.drum roomgated drumpianoroomwarmStandardConcert Hall DarkConcert Hall BrightConcert Hall 3Bright Slapback 1Arena 1Cathedral 1Cathedral 2Plate 1Tiled Room 1Gated 1");
+GPS[0] = 600; GPO[0] = 0; GPL[0] = 15; GPA[0] = 1; GPS[1] = 600; GPO[1] = 15; GPL[1] = 15; GPA[1] = 1; GPS[2] = 600; GPO[2] = 30; GPL[2] = 9; GPA[2] = 1; GPS[3] = 600; GPO[3] = 39; GPL[3] = 14; GPA[3] = 1;
+GPS[4] = 600; GPO[4] = 53; GPL[4] = 13; GPA[4] = 1; GPS[5] = 600; GPO[5] = 66; GPL[5] = 13; GPA[5] = 1; GPS[6] = 600; GPO[6] = 79; GPL[6] = 13; GPA[6] = 1; GPS[7] = 600; GPO[7] = 92; GPL[7] = 13; GPA[7] = 1;
+GPS[8] = 600; GPO[8] = 105; GPL[8] = 13; GPA[8] = 1; GPS[9] = 600; GPO[9] = 118; GPL[9] = 15; GPA[9] = 1; GPS[10] = 600; GPO[10] = 133; GPL[10] = 16; GPA[10] = 1; GPS[11] = 600; GPO[11] = 149; GPL[11] = 14; GPA[11] = 1;
+GPS[12] = 600; GPO[12] = 163; GPL[12] = 10; GPA[12] = 2; GPS[13] = 600; GPO[13] = 173; GPL[13] = 11; GPA[13] = 2; GPS[14] = 600; GPO[14] = 184; GPL[14] = 10; GPA[14] = 2; GPS[15] = 600; GPO[15] = 194; GPL[15] = 13; GPA[15] = 2;
+GPS[16] = 600; GPO[16] = 207; GPL[16] = 14; GPA[16] = 2; GPS[17] = 600; GPO[17] = 221; GPL[17] = 15; GPA[17] = 2; GPS[18] = 600; GPO[18] = 236; GPL[18] = 10; GPA[18] = 2; GPS[19] = 600; GPO[19] = 246; GPL[19] = 12; GPA[19] = 2;
+GPS[20] = 600; GPO[20] = 258; GPL[20] = 10; GPA[20] = 2; GPS[21] = 600; GPO[21] = 268; GPL[21] = 12; GPA[21] = 2; GPS[22] = 600; GPO[22] = 280; GPL[22] = 14; GPA[22] = 2; GPS[23] = 600; GPO[23] = 294; GPL[23] = 12; GPA[23] = 3;
+GPS[24] = 600; GPO[24] = 306; GPL[24] = 6; GPA[24] = 4; GPS[25] = 600; GPO[25] = 312; GPL[25] = 8; GPA[25] = 4; GPS[26] = 600; GPO[26] = 320; GPL[26] = 8; GPA[26] = 4; GPS[27] = 600; GPO[27] = 328; GPL[27] = 11; GPA[27] = 4;
+GPS[28] = 600; GPO[28] = 339; GPL[28] = 4; GPA[28] = 4; GPS[29] = 600; GPO[29] = 343; GPL[29] = 13; GPA[29] = 4; GPS[30] = 600; GPO[30] = 356; GPL[30] = 4; GPA[30] = 4; GPS[31] = 600; GPO[31] = 360; GPL[31] = 12; GPA[31] = 5;
+GPS[32] = 600; GPO[32] = 372; GPL[32] = 10; GPA[32] = 5; GPS[33] = 600; GPO[33] = 382; GPL[33] = 10; GPA[33] = 5; GPS[34] = 600; GPO[34] = 392; GPL[34] = 5; GPA[34] = 5; GPS[35] = 600; GPO[35] = 397; GPL[35] = 14; GPA[35] = 5;
+GPS[36] = 600; GPO[36] = 411; GPL[36] = 6; GPA[36] = 5; GPS[37] = 600; GPO[37] = 417; GPL[37] = 9; GPA[37] = 5; GPS[38] = 600; GPO[38] = 426; GPL[38] = 11; GPA[38] = 5; GPS[39] = 600; GPO[39] = 437; GPL[39] = 10; GPA[39] = 5;
+GPS[40] = 600; GPO[40] = 447; GPL[40] = 8; GPA[40] = 5; GPS[41] = 600; GPO[41] = 455; GPL[41] = 10; GPA[41] = 5; GPS[42] = 600; GPO[42] = 465; GPL[42] = 11; GPA[42] = 5; GPS[43] = 600; GPO[43] = 476; GPL[43] = 14; GPA[43] = 5;
+GPS[44] = 600; GPO[44] = 490; GPL[44] = 8; GPA[44] = 5; GPS[45] = 600; GPO[45] = 498; GPL[45] = 8; GPA[45] = 5; GPS[46] = 600; GPO[46] = 506; GPL[46] = 7; GPA[46] = 5; GPS[47] = 600; GPO[47] = 513; GPL[47] = 11; GPA[47] = 6;
+GPS[48] = 600; GPO[48] = 524; GPL[48] = 10; GPA[48] = 7; GPS[49] = 600; GPO[49] = 534; GPL[49] = 10; GPA[49] = 7; GPS[50] = 600; GPO[50] = 544; GPL[50] = 4; GPA[50] = 7; GPS[51] = 600; GPO[51] = 548; GPL[51] = 5; GPA[51] = 8;
+GPS[52] = 600; GPO[52] = 553; GPL[52] = 5; GPA[52] = 8; GPS[53] = 600; GPO[53] = 558; GPL[53] = 9; GPA[53] = 8; GPS[54] = 600; GPO[54] = 567; GPL[54] = 9; GPA[54] = 8; GPS[55] = 600; GPO[55] = 576; GPL[55] = 8; GPA[55] = 8;
+GPS[56] = 600; GPO[56] = 584; GPL[56] = 8; GPA[56] = 8; GPS[57] = 600; GPO[57] = 592; GPL[57] = 6; GPA[57] = 8; GPS[58] = 600; GPO[58] = 598; GPL[58] = 5; GPA[58] = 8; GPS[59] = 600; GPO[59] = 603; GPL[59] = 4; GPA[59] = 9;
+GPS[60] = 600; GPO[60] = 607; GPL[60] = 19; GPA[60] = 10; GPS[61] = 600; GPO[61] = 626; GPL[61] = 19; GPA[61] = 10; GPS[62] = 600; GPO[62] = 645; GPL[62] = 19; GPA[62] = 10; GPS[63] = 600; GPO[63] = 664; GPL[63] = 20; GPA[63] = 10;
+GPS[64] = 600; GPO[64] = 684; GPL[64] = 20; GPA[64] = 10; GPS[65] = 600; GPO[65] = 704; GPL[65] = 19; GPA[65] = 10; GPS[66] = 600; GPO[66] = 723; GPL[66] = 19; GPA[66] = 10; GPS[67] = 600; GPO[67] = 742; GPL[67] = 19; GPA[67] = 10;
+GPS[68] = 600; GPO[68] = 761; GPL[68] = 17; GPA[68] = 10; GPS[69] = 600; GPO[69] = 778; GPL[69] = 19; GPA[69] = 10; GPS[70] = 600; GPO[70] = 797; GPL[70] = 19; GPA[70] = 10; GPS[71] = 600; GPO[71] = 816; GPL[71] = 16; GPA[71] = 10;
+GPS[72] = 600; GPO[72] = 832; GPL[72] = 20; GPA[72] = 10; GPS[73] = 600; GPO[73] = 852; GPL[73] = 9; GPA[73] = 11; GPS[74] = 600; GPO[74] = 861; GPL[74] = 10; GPA[74] = 11; GPS[75] = 600; GPO[75] = 871; GPL[75] = 5; GPA[75] = 11;
+GPS[76] = 600; GPO[76] = 876; GPL[76] = 4; GPA[76] = 11; GPS[77] = 600; GPO[77] = 880; GPL[77] = 4; GPA[77] = 11; GPS[78] = 600; GPO[78] = 884; GPL[78] = 8; GPA[78] = 12; GPS[79] = 600; GPO[79] = 892; GPL[79] = 17; GPA[79] = 13;
+GPS[80] = 600; GPO[80] = 909; GPL[80] = 19; GPA[80] = 13; GPS[81] = 600; GPO[81] = 928; GPL[81] = 14; GPA[81] = 13; GPS[82] = 600; GPO[82] = 942; GPL[82] = 17; GPA[82] = 13; GPS[83] = 600; GPO[83] = 959; GPL[83] = 7; GPA[83] = 13;
+GPS[84] = 600; GPO[84] = 966; GPL[84] = 11; GPA[84] = 13; GPS[85] = 600; GPO[85] = 977; GPL[85] = 11; GPA[85] = 13; GPS[86] = 600; GPO[86] = 988; GPL[86] = 7; GPA[86] = 13; GPS[87] = 600; GPO[87] = 995; GPL[87] = 12; GPA[87] = 13;
+GPS[88] = 600; GPO[88] = 1007; GPL[88] = 7; GPA[88] = 13;
+strcpy(560, "All"); strcpy(561, "Papen"); strcpy(562, "Pady"); strcpy(563, "Pollak"); strcpy(564, "Amoebe"); strcpy(565, "Mairo"); strcpy(566, "Stevie"); strcpy(567, "Sascha K"); strcpy(568, "Topaz"); strcpy(569, "Golden"); strcpy(570, "rp"); strcpy(571, "J Ring"); strcpy(572, "Griels"); strcpy(573, "Vic");
+G_NCAT = 14; G_NSETS = 1;
+
+function gget(k) (
+  k === 0 ? p0 : k === 1 ? p1 : k === 2 ? p2 : k === 3 ? p3 : k === 4 ? p4 : k === 5 ? p5 : k === 6 ? p6 : k === 7 ? p7 : k === 8 ? p8 : k === 9 ? p9 : k === 10 ? p10 : k === 11 ? p11 : k === 12 ? p12 : k === 13 ? p13 : k === 14 ? p14 : k === 15 ? p15 : k === 16 ? p16 : k === 17 ? p17 : k === 18 ? p18 : k === 19 ? p19 : p20;
+);
+function gput(k, v) (
+  k === 0 ? p0 = v : k === 1 ? p1 = v : k === 2 ? p2 = v : k === 3 ? p3 = v : k === 4 ? p4 = v : k === 5 ? p5 = v : k === 6 ? p6 = v : k === 7 ? p7 = v : k === 8 ? p8 = v : k === 9 ? p9 = v : k === 10 ? p10 = v : k === 11 ? p11 = v : k === 12 ? p12 = v : k === 13 ? p13 = v : k === 14 ? p14 = v : k === 15 ? p15 = v : k === 16 ? p16 = v : k === 17 ? p17 = v : k === 18 ? p18 = v : k === 19 ? p19 = v : p20 = v;
+);
+function gauto(k, e) (
+  k === 0 ? slider_automate(p0, e) : k === 1 ? slider_automate(p1, e) : k === 2 ? slider_automate(p2, e) :
+  k === 3 ? slider_automate(p3, e) : k === 4 ? slider_automate(p4, e) : k === 5 ? slider_automate(p5, e) :
+  k === 6 ? slider_automate(p6, e) : k === 7 ? slider_automate(p7, e) : k === 8 ? slider_automate(p8, e) :
+  k === 9 ? slider_automate(p9, e) : k === 10 ? slider_automate(p10, e) : k === 11 ? slider_automate(p11, e) :
+  k === 12 ? slider_automate(p12, e) : k === 13 ? slider_automate(p13, e) : k === 14 ? slider_automate(p14, e) :
+  k === 15 ? slider_automate(p15, e) : k === 16 ? slider_automate(p16, e) : k === 17 ? slider_automate(p17, e) :
+  k === 18 ? slider_automate(p18, e) : k === 19 ? slider_automate(p19, e) : k === 20 ? slider_automate(p20, e) :
+  k === 100 ? slider_automate(prog, e) : k === 101 ? slider_automate(g_theme, e) : slider_automate(lockDW, e);
+);
+
+function gfreqstr(f) ( f < 1000 ? sprintf(#g_tx, "%.0f Hz", f) : sprintf(#g_tx, "%.2f kHz", f / 1000); #g_tx; );
+function gval(k, v) local(g, ms) (
+  (k === 0 || k === 1) ? ( g = 2 * v ^ 2.5; g <= 0 ? strcpy(#g_tx, "-inf dB") : ( g = 20 * log10(g); sprintf(#g_tx, "%.1f dB", abs(g) < 0.05 ? 0 : g); ); ) :
+  k === 2 ? ( ms = 100 * 200 ^ v; ms >= 1000 ? sprintf(#g_tx, "%.2f s", ms / 1000) : sprintf(#g_tx, "%.0f ms", ms); ) :
+  k === 3 ? gfreqstr(25 * 40 ^ v) : k === 5 ? gfreqstr(500 * 44 ^ v) :
+  k === 11 ? gfreqstr(25 * 240 ^ v) : k === 13 ? gfreqstr(250 * 88 ^ v) :
+  (k === 4 || k === 6) ? sprintf(#g_tx, "%.0f %%", 10 * 40 ^ v) :
+  (k === 7 || k === 8 || k === 9 || k === 20) ? sprintf(#g_tx, "%.0f %%", 100 * v) :
+  k === 10 ? sprintf(#g_tx, "%.1f ms", 500 * v * v) :
+  (k === 12 || k === 14) ? ( g = -18 + 24 * v; sprintf(#g_tx, "%+.1f dB", abs(g) < 0.05 ? 0 : g); ) :
+  k === 15 ? sprintf(#g_tx, "%d", floor(1000 * v)) :
+  k === 16 ? strcpy(#g_tx, v >= 0.5 ? "ON" : "OFF") :
+  k === 17 ? sprintf(#g_tx, "%.0f", 100 * v * v) :
+  sprintf(#g_tx, "%.0f ms", 10 + 1490 * v);
+  #g_tx;
+);
+
+function gtip(id) (
+  id === 2 ? strcpy(#g_tip, "Time: reverb time (RT60) of the mid band") :
+  id === 7 ? strcpy(#g_tip, "Room Size: length of the delay network") :
+  id === 20 ? strcpy(#g_tip, "Diffusion: all-pass smearing inside every delay line") :
+  id === 8 ? strcpy(#g_tip, "Quality/Cpu: number of delay lines (2 .. 128)") :
+  id === 15 ? strcpy(#g_tip, "Seed/Variation: picks one of 1001 room layouts") :
+  id === 10 ? strcpy(#g_tip, "Pre-delay: delay before the reverb") :
+  id === 9 ? strcpy(#g_tip, "Width: stereo width of the reverb") :
+  id === 0 ? strcpy(#g_tip, "Dry Gain: level of the unprocessed signal") :
+  id === 1 ? strcpy(#g_tip, "Wet Gain: level of the reverb") :
+  id === 16 ? strcpy(#g_tip, "Hold: freeze the tail and mute the reverb input") :
+  id === 3 ? strcpy(#g_tip, "Low X-Over Freq: where the low decay multiplier takes over") :
+  id === 4 ? strcpy(#g_tip, "Low Time Mult: reverb time of the low band relative to Time") :
+  id === 5 ? strcpy(#g_tip, "High X-Over Freq: where the high decay multiplier takes over") :
+  id === 6 ? strcpy(#g_tip, "High Time Mult: reverb time of the high band relative to Time") :
+  id === 11 ? strcpy(#g_tip, "Lowshelf Freq: corner of the output low shelf") :
+  id === 12 ? strcpy(#g_tip, "Lowshelf Cut: gain of the output low shelf") :
+  id === 13 ? strcpy(#g_tip, "Highshelf Freq: corner of the output high shelf") :
+  id === 14 ? strcpy(#g_tip, "Highshelf Cut: gain of the output high shelf") :
+  id === 17 ? strcpy(#g_tip, "Gating Amount: how hard quiet input closes the reverb") :
+  id === 18 ? strcpy(#g_tip, "Gating Attack Time: how fast the gate opens") :
+  id === 19 ? strcpy(#g_tip, "Gating Release Time: how fast the gate closes") :
+  id === 30 ? strcpy(#g_tip, "Click to load this factory program") :
+  id === 31 ? strcpy(#g_tip, "Show the programs by this author") :
+  id === 32 ? strcpy(#g_tip, "Colour theme") :
+  id === 33 ? strcpy(#g_tip, lockDW >= 0.5 ? "Dry/Wet locked: program changes keep the current Dry and Wet" : "Lock Dry/Wet: keep the current Dry and Wet when changing programs") :
+  strcpy(#g_tip, "");
+  #g_tip;
+);
+
+// Decay display
+
+function gwarp(f, fs) ( tan((3.141592 * min(f, 0.49 * fs)) / fs); );
+function gshape(a, b) local(gm, gb, x) (
+  abs(a - b) < 0.000000000001 ? 1 : (
+    gm = exp(a); gb = exp(b); x = exp(-2 * sqrt(a * b));
+    sqrt(((gm * gm) - x) / (x - (gb * gb)));
+  );
+);
+function gsec(t, rr, ap) local(az, a0) (
+  az = rr * ap; a0 = 1 + ap * t;
+  G_B0 = (1 + az * t) / a0; G_B1 = (az * t - 1) / a0; G_A1 = (ap * t - 1) / a0;
+);
+function gmag2(b0, b1, a1, cw) ( (b0 * b0 + b1 * b1 + 2 * b0 * b1 * cw) / (1 + a1 * a1 + 2 * a1 * cw); );
+
+function gdecay(npts, fs) local(len, tsec, ml, mh, tl, th, a, bl, bh, rl, rh, i, f, cw, m, lb0, lb1, la1, hb0, hb1, ha1, h) (
+  len = nlines > 0 ? builtTotal / nlines : 1000;
+  tsec = 0.1 * 200 ^ p2; ml = 0.1 * 40 ^ p4; mh = 0.1 * 40 ^ p6;
+  tl = gwarp(25 * 40 ^ p3, fs); th = gwarp(500 * 44 ^ p5, fs);
+  a = ((-3 * log(10)) * (len + 1)) / (tsec * fs);
+  bl = a / ml; bh = a / mh; rl = exp(bl - a); rh = exp(bh - a); h = exp(a);
+  gsec(tl, rl, gshape(a, bl)); lb0 = G_B0; lb1 = G_B1; la1 = G_A1;
+  gsec(th, 1 / rh, 1 / gshape(a, bh)); hb0 = G_B0 * rh; hb1 = G_B1 * rh; ha1 = G_A1;
+  i = 0;
+  loop(npts,
+    f = 20 * 1000 ^ (i / (npts - 1));
+    cw = cos(2 * $pi * min(f, 0.499 * fs) / fs);
+    m = h * h * gmag2(lb0, lb1, la1, cw) * gmag2(hb0, hb1, ha1, cw);
+    GCV[i] = m < 1 ? (-6 * (len + 1)) / (fs * log10(max(m, 0.000000000000000001))) : 1000;
+    i += 1;
+  );
+  G_RT1K = tsec;
+);
+
+function gshelfdb(f, fs) local(g, t, rr, nz, np, b0, b1, a1, cw, m) (
+  cw = cos(2 * $pi * min(f, 0.499 * fs) / fs);
+  g = 10 ^ ((-18 + 24 * p12) / 20); t = gwarp(25 * 240 ^ p11, fs); rr = sqrt(g);
+  nz = t * rr; np = t / rr;
+  b0 = (1 + nz) / (1 + np); b1 = (nz - 1) / (1 + np); a1 = (np - 1) / (1 + np);
+  m = gmag2(b0, b1, a1, cw);
+  g = 10 ^ ((-18 + 24 * p14) / 20); t = gwarp(250 * 88 ^ p13, fs); rr = sqrt(g);
+  nz = t / rr; np = t * rr;
+  b0 = (g * (1 + nz)) / (1 + np); b1 = (g * (nz - 1)) / (1 + np); a1 = (np - 1) / (1 + np);
+  m *= gmag2(b0, b1, a1, cw);
+  10 * log10(max(m, 0.000000000001));
+);
+
+function gfx_knob(k, hov) local(cx, cy, r, a0, a1, t, sa, ca, c) (
+  cx = gsx(GKX[k]); cy = gsy(GKY[k]); r = G_KRAD * G_SC;
+  a0 = -140 * $pi / 180; a1 = 140 * $pi / 180;
+  t = gclamp(gget(k), 0, 1);
+  gfx_set(0, 0, 0, 0.4);
+  gfx_circle(cx, cy + 2 * G_SC, r + 2 * G_SC, 1, 1);
+  gfx_set(G_KRR, G_KRG, G_KRB, 1);
+  gfx_circle(cx, cy, r - 4 * G_SC, 1, 1);
+  hov ? gfx_set(G_KHR, G_KHG, G_KHB, 1) : gfx_set(G_KBR, G_KBG, G_KBB, 1);
+  gfx_circle(cx, cy, r - 6 * G_SC, 1, 1);
+  gfx_set(G_KCR, G_KCG, G_KCB, 1);
+  gfx_circle(cx, cy + 1.2 * G_SC, r - 8 * G_SC, 1, 1);
+  gann(cx, cy, r - 1.2 * G_SC, r + 1.2 * G_SC, a0, a1, 0, 0, 0, 0.45);
+  sa = a0 + (a1 - a0) * t;
+  c = a0 + (a1 - a0) * GKC[k];
+  abs(sa - c) > 0.001 ? (
+    gann(cx, cy, r - 3.5 * G_SC, r + 3.5 * G_SC, min(c, sa), max(c, sa), G_ACR, G_ACG, G_ACB, 0.2);
+    gann(cx, cy, r - 1.5 * G_SC, r + 1.5 * G_SC, min(c, sa), max(c, sa), G_ACR, G_ACG, G_ACB, 1);
+  );
+  gfx_set(0.98, 0.96, 0.95, hov ? 1 : 0.9);
+  gbar(cx + sin(sa) * r * 0.2, cy - cos(sa) * r * 0.2, cx + sin(sa) * (r - 7 * G_SC), cy - cos(sa) * (r - 7 * G_SC), max(1.5, 2.2 * G_SC));
+  gtext(GKX[k], GKY[k] + G_KRAD + 29, gval(k, gget(k)), 2, G_ACR, G_ACG, G_ACB, 1, 1);
+);
+
+function gfx_hold(hov) local(on, xx, yy, ww, hh, rr) (
+  on = p16 >= 0.5;
+  xx = floor(gsx(GKX[16] - 30)); yy = floor(gsy(GKY[16] - 15)); ww = ceil(60 * G_SC); hh = ceil(30 * G_SC); rr = floor(15 * G_SC);
+  gfrr(xx + 1, yy + 2, xx + ww + 1, yy + hh + 2, rr, 0, 0, 0, 0.35);
+  on ? (
+    gfrr(xx, yy, xx + ww, yy + hh, rr, G_ACR, G_ACG, G_ACB, hov ? 1 : 0.92);
+    gtext(GKX[16], GKY[16], "ON", 3, G_DKR, G_DKG, G_DKB, 1, 1);
+  ) : (
+    gfrr(xx, yy, xx + ww, yy + hh, rr, hov ? G_KHR : G_KBR, hov ? G_KHG : G_KBG, hov ? G_KHB : G_KBB, 1);
+    gbord(xx, yy, xx + ww, yy + hh, rr, max(1, floor(G_SC + 0.5)), G_PER, G_PEG, G_PEB, hov ? 0.8 : 0.5);
+    gtext(GKX[16], GKY[16], "OFF", 3, G_T2R, G_T2G, G_T2B, 1, 1);
+  );
+);
+
+function gfx_lock(hov) local(on, cx, cy, xx, yy, ww, hh, cr, cg, cb, lift, top) (
+  on = lockDW >= 0.5;
+  cx = gsx((GKX[0] + GKX[1]) * 0.5); cy = gsy(GKY[0] + 43);
+  xx = floor(gsx((GKX[0] + GKX[1]) * 0.5 - 11)); yy = floor(gsy(GKY[0] + 31)); ww = ceil(22 * G_SC); hh = ceil(24 * G_SC);
+  hov ? gfrr(xx, yy, xx + ww, yy + hh, floor(5 * G_SC), G_HVR, G_HVG, G_HVB, 0.9);
+  cr = on ? G_ACR : G_T3R; cg = on ? G_ACG : G_T3G; cb = on ? G_ACB : G_T3B;
+  lift = on ? 0 : 3.5; top = cy - (2.5 + lift) * G_SC;
+  gann(cx, top, 2.8 * G_SC, 4.4 * G_SC, -1.5708, 1.5708, cr, cg, cb, 1);
+  gfx_set(cr, cg, cb, 1);
+  gfx_rect(floor(cx - 4.4 * G_SC), floor(top), ceil(1.6 * G_SC), ceil((on ? 2.5 : 1.5) * G_SC));
+  gfx_rect(floor(cx + 2.8 * G_SC), floor(top), ceil(1.6 * G_SC), ceil((2.5 + lift) * G_SC) + 1);
+  xx = floor(cx - 6 * G_SC); yy = floor(cy - 0.5 * G_SC); ww = ceil(12 * G_SC); hh = ceil(9 * G_SC);
+  gfrr(xx, yy, xx + ww, yy + hh, floor(2 * G_SC), cr, cg, cb, 1);
+  gfx_set(G_PNR, G_PNG, G_PNB, 1);
+  gfx_rect(floor(cx - 0.8 * G_SC), floor(cy + 2.2 * G_SC), max(1, ceil(1.6 * G_SC)), ceil(3 * G_SC));
+);
+
+function gload(pn) local(k) (
+  k = 0;
+  loop(G_NPL, !glocked(k) ? ( gput(k, progTable[pn * G_NPS + k]); gauto(k, 0); ); k += 1);
+  prog = pn; gauto(100, 0);
+  k = 0; loop(G_NPL, !glocked(k) ? gauto(k, 1); k += 1); gauto(100, 1);
+  gDirty = 1;
+);
+
+function gcurprog() local(k, ok) (
+  ok = 1; k = 0;
+  loop(G_NPL, !glocked(k) && gget(k) !== progTable[floor(prog) * G_NPS + k] ? ok = 0; k += 1);
+  ok ? floor(prog) : -1;
+);
+
+function gfilter() local(i, n) (
+  n = 0; i = 0;
+  loop(89, ((G_CAT === 0 && GCS[GPA[i]] === G_SET) || GPA[i] === G_CAT) ? ( GFL[n] = i; n += 1; ); i += 1);
+  G_NFL = n;
+);
+
+function gviscats() local(c) (
+  G_NVC = 0; GVC[0] = 0; G_NVC = 1;
+  c = 1; loop(G_NCAT - 1, GCS[c] === G_SET ? ( GVC[G_NVC] = c; G_NVC += 1; ); c += 1);
+);
+G_NSETS < 1 ? G_NSETS = 1;
+G_GINIT ? 0 : ( G_SET = GCS[GPA[floor(gclamp(prog, 0, 89 - 1))]]; G_CAT = 0; G_SCR = 0; G_LPROG = -1; G_GINIT = 1; );
+gviscats();
+G_PT = G_NSETS > 1 ? 120 : 94;
+G_PBX = max(376, ceil(24 + gtitle_w(0, 26) + 14 + gtitle_w(1, 13) + 18));
+gfilter();
+
+
+@slider
+
+hostSlider();
+
+@block
+
+gDirty ? ( gDirty = 0; hostSlider(); );
+blockLen = samplesblock;
+blockPos = 0;
+chunkStart = 0;
+blockPrologue();
+
+@sample
+
+sidx = absPos - floor(absPos / 128) * 128;
+inFifoL[sidx] = f32(spl0);
+inFifoR[sidx] = f32(spl1);
+blockPos += 1;
+chunkEnd = min(chunkStart + 64, blockLen);
+blockPos === chunkEnd ? (
+  processChunk(absPos - (chunkEnd - chunkStart) + 1 + 128, chunkEnd - chunkStart);
+  chunkStart = chunkEnd;
+);
+oidx = absPos - 64 + 128;
+oidx -= floor(oidx / 128) * 128;
+spl0 = outFifoL[oidx];
+spl1 = outFifoR[oidx];
+absPos += 1;
+
+@gfx 1060 540
+
+G_NOW = time_precise();
+G_WHEEL = mouse_wheel; mouse_wheel = 0;
+G_SC = max(0.45, min(gfx_w / 1060, gfx_h / G_H));
+G_OX = floor((gfx_w - 1060 * G_SC) * 0.5);
+G_SC !== G_FSC ? (
+  G_FSC = G_SC;
+  gfx_setfont(1, "Arial", 12 * G_SC, 'b');
+  gfx_setfont(2, "Arial", 12 * G_SC);
+  gfx_setfont(3, "Arial", 13 * G_SC, 'b');
+  gfx_setfont(4, "Arial", 12 * G_SC);
+  gfx_setfont(5, "Arial", 11 * G_SC);
+  gfx_setfont(6, "Arial", 14 * G_SC, 'b');
+);
+G_TS = floor(gclamp(g_theme, 0, 7) + 0.5);
+G_TS === 7 ? G_TS = 0;
+G_TS === 0 ? G_TS = 1;
+G_TH = G_TS;
+G_TH !== G_THL ? ( gtheme(G_TH); G_THL = G_TH; G_CW0 = -1; );
+G_FS = srate > 0 ? srate : 48000;
+
+(gfx_w !== G_CW0 || gfx_h !== G_CH0 || G_SC !== G_CS0) ? (
+  G_CW0 = gfx_w; G_CH0 = gfx_h; G_CS0 = G_SC;
+  G_DST = gfx_dest;
+  gfx_setimgdim(22, 0, 0); gfx_setimgdim(22, gfx_w, gfx_h);
+  gfx_dest = 22;
+  G_GH = max(1, gfx_h);
+  gfx_gradrect(0, 0, gfx_w, gfx_h, G_BG0R, G_BG0G, G_BG0B, 1, 0, 0, 0, 0, (G_BG1R - G_BG0R) / G_GH, (G_BG1G - G_BG0G) / G_GH, (G_BG1B - G_BG0B) / G_GH, 0);
+  gfx_mode = 0;
+  gtitle(0, 24, 44, 26, G_TIR, G_TIG, G_TIB);
+  gtitle(1, 24 + gtitle_w(0, 26) + 14, 44, 13, G_SUR, G_SUG, G_SUB);
+  gtext(958, 30, "based on Smartelectronix Ambience by Magnus Jonsson", 5, G_T3R, G_T3G, G_T3B, 1, 2);
+  gpanel(gwx(286), 62, gwx(1046) - gwx(286), 178, "");
+  gpanel(gwx(286), 248, gwx(1046) - gwx(286), G_H - 262, "");
+  gsection(gwx(300), gwx(712), 80, "DECAY TIME");
+  gsection(gwx(732), gwx(1032), 80, "OUTPUT EQ");
+  gsection(gwx(300), gwx(658), 272, "REVERB");
+  gsection(gwx(672), gwx(1032), 272, "OUTPUT");
+  gsection(gwx(300), gwx(552), 402, "DAMPING"); gsection(gwx(572), gwx(836), 402, "TONE"); gsection(gwx(852), gwx(1032), 402, "GATE");
+  G_I = 0;
+  loop(G_NP,
+    G_I !== 16 && GKL[G_I] > 0 ? (
+      G_J = 0;
+      loop(11,
+        G_A = (-140 + 28 * G_J) * $pi / 180;
+        gfx_set(G_T3R, G_T3G, G_T3B, G_J === 0 || G_J === 10 || G_J === 5 ? 0.85 : 0.45);
+        gbar(gsx(GKX[G_I]) + sin(G_A) * (G_KRAD + 5) * G_SC, gsy(GKY[G_I]) - cos(G_A) * (G_KRAD + 5) * G_SC,
+             gsx(GKX[G_I]) + sin(G_A) * (G_KRAD + 9) * G_SC, gsy(GKY[G_I]) - cos(G_A) * (G_KRAD + 9) * G_SC, max(1, 1.3 * G_SC));
+        G_J += 1;
+      );
+    );
+    gtext(GKX[G_I], GKY[G_I] + G_KRAD + 15, GKL[G_I], 1, G_T1R, G_T1G, G_T1B, 1, 1);
+    G_I += 1;
+  );
+  gfx_dest = G_DST;
+  G_DIRTY = 1;
+);
+
+G_MD = mouse_cap & 1;
+G_PRESS = G_MD && !G_LMD;
+G_REL = !G_MD && G_LMD;
+G_MX = (mouse_x - G_OX) / G_SC; G_MY = mouse_y / G_SC;
+G_DCLK = G_PRESS && G_NOW - G_LCLK < 0.3 && abs(G_MX - G_LCX) < 4 && abs(G_MY - G_LCY) < 4;
+G_PRESS ? ( G_LCLK = G_DCLK ? 0 : G_NOW; G_LCX = G_MX; G_LCY = G_MY; );
+
+G_HK = -1;
+G_I = 0;
+loop(G_NP,
+  GKL[G_I] <= 0 ? 0 : G_I === 16 ? (
+    abs(G_MX - GKX[16]) <= 32 && abs(G_MY - GKY[16]) <= 17 ? G_HK = 16;
+  ) : (
+    (G_MX - GKX[G_I]) ^ 2 + (G_MY - GKY[G_I]) ^ 2 <= 27 * 27 ? G_HK = G_I;
+  );
+  G_I += 1;
+);
+G_DRAG === 1 ? G_HK = G_DK;
+G_HC = -1;
+G_HS = -1;
+floor(prog) !== G_LPROG && GCS[GPA[floor(prog)]] !== G_SET ? ( G_SET = GCS[GPA[floor(prog)]]; G_CAT = 0; gviscats(); gfilter(); );
+G_LY0 = G_PT + ceil(G_NVC / 3) * 26 + 8; G_LROW = 20; G_LN = 0;
+floor(prog) !== G_LPROG ? (
+  G_LPROG = floor(prog);
+  G_I = 0; G_K = -1; loop(G_NFL, GFL[G_I] === G_LPROG ? G_K = G_I; G_I += 1);
+  G_K < 0 ? ( G_CAT = 0; gfilter(); G_K = G_LPROG; );
+  (G_K < G_SCR || G_K >= G_SCR + G_LN) ? G_SCR = G_K - floor(G_LN / 2);
+);
+G_SCR = gclamp(G_SCR, 0, max(0, G_NFL - G_LN));
+G_HL = -1;
+G_TBH = min(G_LN * G_LROW, max(16, G_LN * G_LROW * G_LN / max(1, G_NFL)));
+G_TB0 = G_LY0 + (G_NFL > G_LN ? (G_LN * G_LROW - G_TBH) * G_SCR / (G_NFL - G_LN) : 0);
+G_HSB = G_NFL > G_LN && G_MX >= 255 && G_MX < 268 && G_MY >= G_LY0 && G_MY < G_LY0 + G_LN * G_LROW;
+!G_HSB && G_DRAG !== 2 && G_MX >= 22 && G_MX < 268 && G_MY >= G_LY0 && G_MY < G_LY0 + G_LN * G_LROW ? (
+  G_I = floor((G_MY - G_LY0) / G_LROW) + G_SCR;
+  G_I < G_NFL ? G_HL = G_I;
+);
+G_INLIST = G_MX >= 22 && G_MX < 268 && G_MY >= G_LY0 && G_MY < G_LY0 + G_LN * G_LROW;
+G_HPB = G_MX >= G_PBX + 28 && G_MX <= G_PBX + 240 && G_MY >= 18 && G_MY <= 46;
+G_HPL = G_MX >= G_PBX && G_MX < G_PBX + 26 && G_MY >= 18 && G_MY <= 46;
+G_HPR = G_MX > G_PBX + 242 && G_MX <= G_PBX + 268 && G_MY >= 18 && G_MY <= 46;
+G_LKX = (GKX[0] + GKX[1]) * 0.5; G_LKY = GKY[0] + 43;
+G_HLK = G_MX >= G_LKX - 11 && G_MX <= G_LKX + 11 && G_MY >= G_LKY - 12 && G_MY <= G_LKY + 12;
+G_HTH = G_MX >= 970 && G_MX <= 1046 && G_MY >= 18 && G_MY <= 42;
+G_CUR = gcurprog();
+
+G_PRESS ? (
+  G_HK >= 0 ? (
+    G_HK === 16 ? ( p16 = p16 >= 0.5 ? 0 : 1; gauto(16, 1); gDirty = 1; ) :
+    G_DCLK ? ( gput(G_HK, progTable[G_HK]); gauto(G_HK, 1); gDirty = 1; ) :
+    ( G_DRAG = 1; G_DK = G_HK; G_DY = mouse_y; G_DT = gget(G_HK); );
+  ) :
+  G_HSB ? ( G_SBG = G_MY >= G_TB0 && G_MY < G_TB0 + G_TBH ? G_MY - G_TB0 : G_TBH * 0.5; G_DRAG = 2; ) :
+  G_HS >= 0 && G_HS !== G_SET ? ( G_SET = G_HS; G_CAT = 0; G_SCR = 0; gviscats(); gfilter(); ) :
+  G_HC >= 0 ? ( G_CAT = GVC[G_HC]; G_SCR = 0; gfilter(); ) :
+  G_HL >= 0 ? gload(GFL[G_HL]) :
+  (G_HPL || G_HPR) ? gload(G_HPL ? (floor(prog) + 89 - 1) % 89 : (floor(prog) + 1) % 89) :
+  G_HPB ? (
+    strcpy(#g_menu, "");
+    G_V = 1;
+    loop(G_NVC - 1,
+      G_C = GVC[G_V];
+      G_N = 0; G_I = 0; loop(89, GPA[G_I] === G_C ? G_N += 1; G_I += 1);
+      strcat(#g_menu, ">"); strcat(#g_menu, 560 + G_C); strcat(#g_menu, "|");
+      G_K = 0; G_I = 0;
+      loop(89,
+        GPA[G_I] === G_C ? (
+          G_K += 1;
+          G_K === G_N ? strcat(#g_menu, "<");
+          G_I === G_CUR ? strcat(#g_menu, "!");
+          strcat(#g_menu, gpn(G_I)); strcat(#g_menu, "|");
+        );
+        G_I += 1;
+      );
+      G_V += 1;
+    );
+    gfx_x = gsx(G_PBX + 28); gfx_y = gsy(48);
+    G_R = gfx_showmenu(#g_menu);
+    G_R > 0 ? (
+      G_K = 0; G_C = 1;
+      G_V = 1;
+      loop(G_NVC - 1, G_C = GVC[G_V]; G_I = 0; loop(89, GPA[G_I] === G_C ? ( G_K += 1; G_K === G_R ? G_SETP = G_I; ); G_I += 1); G_V += 1);
+      gload(G_SETP);
+    );
+    G_MD = 0;
+  ) :
+  G_HLK ? ( lockDW = lockDW >= 0.5 ? 0 : 1; gauto(102, 1); ) :
+  G_HTH ? (
+    gfx_x = gsx(970); gfx_y = gsy(44);
+    strcpy(#g_menu, "");
+    strcat(#g_menu, G_TS === 1 ? "!Ember|" : "Ember|");
+    strcat(#g_menu, G_TS === 2 ? "!Violet|" : "Violet|");
+    strcat(#g_menu, G_TS === 3 ? "!Ocean|" : "Ocean|");
+    strcat(#g_menu, G_TS === 4 ? "!Midnight|" : "Midnight|");
+    strcat(#g_menu, G_TS === 5 ? "!Rose|" : "Rose|");
+    strcat(#g_menu, G_TS === 6 ? "!Copper" : "Copper");
+    G_R = gfx_showmenu(#g_menu);
+    G_R > 0 ? ( g_theme = G_R; gauto(101, 1); );
+    G_MD = 0;
+  );
+);
+G_DRAG === 1 && G_MD ? (
+  G_V = gclamp(G_DT + (G_DY - mouse_y) * ((mouse_cap & 4) ? 0.0005 : 0.005) / G_SC, 0, 1);
+  G_V !== gget(G_DK) ? ( gput(G_DK, G_V); gauto(G_DK, 0); gDirty = 1; );
+  mouse_cap |= 65536;
+);
+G_DRAG === 2 && G_MD ? (
+  G_V = G_LN * G_LROW - G_TBH;
+  G_SCR = gclamp(G_V > 0 ? floor((G_MY - G_SBG - G_LY0) / G_V * (G_NFL - G_LN) + 0.5) : 0, 0, max(0, G_NFL - G_LN));
+  mouse_cap |= 65536;
+);
+G_REL ? (
+  G_DRAG === 1 ? gauto(G_DK, 1);
+  G_DRAG = 0;
+);
+G_WHEEL !== 0 && G_DRAG === 0 ? (
+  G_HK >= 0 && G_HK !== 16 ? (
+    G_V = gclamp(gget(G_HK) + (G_WHEEL > 0 ? 1 : -1) * ((mouse_cap & 4) ? 0.001 : 0.01), 0, 1);
+    gput(G_HK, G_V); gauto(G_HK, 1); gDirty = 1;
+  ) : G_INLIST ? (
+    G_SCR = gclamp(G_SCR - (G_WHEEL > 0 ? 3 : -3), 0, max(0, G_NFL - G_LN));
+  );
+);
+G_CUR = gcurprog();
+
+G_SIG = G_HSB * 43 + G_DRAG * 47 + G_HS * 3571 + G_SET * 7577 + G_HK * 7 + G_HC * 131 + G_HL * 1031 + G_HPB * 3 + G_HPL * 5 + G_HPR * 11 + G_HTH * 13 + G_HLK * 19 + lockDW * 29 + G_SCR * 7919 + G_CAT * 104729 + G_CUR * 17 + prog * 23 + nlines * 37 + builtTotal;
+G_I = 0; loop(G_NP, G_SIG += gget(G_I) * (G_I + 1.37) * 1000003; G_I += 1);
+G_SIG !== G_LSIG ? G_DIRTY = 1;
+G_LSIG = G_SIG;
+
+G_DIRTY ? (
+  G_DIRTY = 0;
+  G_DST = gfx_dest;
+  gfx_setimgdim(23, 0, 0); gfx_setimgdim(23, gfx_w, gfx_h);
+  gfx_dest = 23;
+  gfx_x = 0; gfx_y = 0; gfx_a = 1; gfx_mode = 0;
+  gfx_blit(22, 1, 0);
+
+  G_I = 0;
+  loop(G_NP, GKL[G_I] <= 0 ? 0 : G_I === 16 ? gfx_hold(G_HK === 16) : gfx_knob(G_I, G_HK === G_I); G_I += 1);
+  gfx_lock(G_HLK);
+
+  G_XX = floor(gsx(G_PBX)); G_YY = floor(gsy(18)); G_WW = ceil(268 * G_SC); G_HH = ceil(28 * G_SC);
+  gfrr(G_XX, G_YY, G_XX + G_WW, G_YY + G_HH, floor(14 * G_SC), G_BXR, G_BXG, G_BXB, 0.95);
+  gbord(G_XX, G_YY, G_XX + G_WW, G_YY + G_HH, floor(14 * G_SC), max(1, floor(G_SC + 0.5)), G_PER, G_PEG, G_PEB, G_HPB ? 0.9 : 0.5);
+  G_I = 0;
+  loop(2,
+    G_AX = gsx(G_I ? G_PBX + 255 : G_PBX + 13); G_AY = gsy(32); G_AS = 4.5 * G_SC;
+    G_HA = G_I ? G_HPR : G_HPL;
+    gfx_set(G_HA ? G_ACR : G_T2R, G_HA ? G_ACG : G_T2G, G_HA ? G_ACB : G_T2B, 1);
+    G_I ? gfx_triangle(G_AX - G_AS * 0.7, G_AY - G_AS, G_AX - G_AS * 0.7, G_AY + G_AS, G_AX + G_AS * 0.9, G_AY) :
+      gfx_triangle(G_AX + G_AS * 0.7, G_AY - G_AS, G_AX + G_AS * 0.7, G_AY + G_AS, G_AX - G_AS * 0.9, G_AY);
+    G_I += 1;
+  );
+  gfx_set(G_PER, G_PEG, G_PEB, 0.5);
+  gfx_rect(floor(gsx(G_PBX + 27)), floor(gsy(22)), max(1, floor(G_SC + 0.4)), ceil(20 * G_SC));
+  gfx_rect(floor(gsx(G_PBX + 241)), floor(gsy(22)), max(1, floor(G_SC + 0.4)), ceil(20 * G_SC));
+  G_P = floor(prog);
+  strcpy(#g_pn, 560 + GPA[G_P]); strcat(#g_pn, "  ·  "); strcat(#g_pn, gpn(G_P)); G_CUR < 0 ? strcat(#g_pn, " *");
+  gtext(G_PBX + 134, 32, #g_pn, 6, G_T1R, G_T1G, G_T1B, 1, 1);
+
+  G_XX = floor(gsx(970)); G_YY = floor(gsy(18)); G_WW = ceil(76 * G_SC); G_HH = ceil(24 * G_SC);
+  gfrr(G_XX, G_YY, G_XX + G_WW, G_YY + G_HH, floor(12 * G_SC), G_BXR, G_BXG, G_BXB, 0.9);
+  gbord(G_XX, G_YY, G_XX + G_WW, G_YY + G_HH, floor(12 * G_SC), max(1, floor(G_SC + 0.5)), G_PER, G_PEG, G_PEB, G_HTH ? 0.9 : 0.45);
+  gfx_set(G_ACR, G_ACG, G_ACB, 1); gfx_circle(gsx(984), gsy(30), 4.5 * G_SC, 1, 1);
+  gtext(994, 30, G_TS === 1 ? "Ember" : G_TS === 2 ? "Violet" : G_TS === 3 ? "Ocean" : G_TS === 4 ? "Midnight" : G_TS === 5 ? "Rose" : G_TS === 6 ? "Copper" : "Auto", 5, G_T2R, G_T2G, G_T2B, 1, 0);
+
+  G_GX0 = gwx(336); G_GX1 = gwx(704); G_GY0 = 96; G_GY1 = 214;
+  G_XX = floor(gsx(G_GX0)); G_YY = floor(gsy(G_GY0)); G_WW = ceil((G_GX1 - G_GX0) * G_SC); G_HH = ceil((G_GY1 - G_GY0) * G_SC);
+  gfrr(G_XX - 2, G_YY - 2, G_XX + G_WW + 2, G_YY + G_HH + 2, floor(5 * G_SC), G_BXR, G_BXG, G_BXB, 0.9);
+  G_D = 1;
+  loop(3,
+    G_J = 1;
+    loop(9,
+      G_F = G_J * 10 ^ G_D;
+      G_F >= 20 && G_F <= 20000 ? (
+        G_X = G_GX0 + (G_GX1 - G_GX0) * log10(G_F / 20) / 3;
+        gfx_set(G_PER, G_PEG, G_PEB, G_J === 1 ? 0.35 : 0.12);
+        gfx_rect(floor(gsx(G_X)), floor(gsy(G_GY0)), max(1, floor(G_SC + 0.4)), ceil((G_GY1 - G_GY0) * G_SC));
+      );
+      G_J += 1;
+    );
+    G_D += 1;
+  );
+  gtext(G_GX0 + (G_GX1 - G_GX0) * log10(5) / 3, G_GY1 + 11, "100", 5, G_T3R, G_T3G, G_T3B, 1, 1);
+  gtext(G_GX0 + (G_GX1 - G_GX0) * log10(50) / 3, G_GY1 + 11, "1k", 5, G_T3R, G_T3G, G_T3B, 1, 1);
+  gtext(G_GX0 + (G_GX1 - G_GX0) * log10(500) / 3, G_GY1 + 11, "10k", 5, G_T3R, G_T3G, G_T3B, 1, 1);
+  G_I = 0;
+  loop(4,
+    G_T = 0.1 * 10 ^ G_I;
+    G_Y = G_GY1 - (G_GY1 - G_GY0) * (log10(G_T) + 1.5) / 3.5;
+    G_Y >= G_GY0 && G_Y <= G_GY1 ? (
+      gfx_set(G_PER, G_PEG, G_PEB, 0.3);
+      gfx_rect(floor(gsx(G_GX0)), floor(gsy(G_Y)), ceil((G_GX1 - G_GX0) * G_SC), max(1, floor(G_SC + 0.4)));
+      gtext(G_GX0 - 6, G_Y, G_I === 0 ? "0.1 s" : G_I === 1 ? "1 s" : G_I === 2 ? "10 s" : "100 s", 5, G_T3R, G_T3G, G_T3B, 1, 2);
+    );
+    G_I += 1;
+  );
+  G_NPT = 160;
+  gdecay(G_NPT, G_FS);
+  G_I = 0;
+  loop(G_NPT,
+    G_T = p16 >= 0.5 ? 1000 : GCV[G_I];
+    G_Y = G_GY1 - (G_GY1 - G_GY0) * (log10(max(0.03, min(G_T, 100))) + 1.5) / 3.5;
+    GCV[200 + G_I] = gclamp(G_Y, G_GY0, G_GY1);
+    G_I += 1;
+  );
+  G_I = 0;
+  loop(G_NPT - 1,
+    G_X = G_GX0 + (G_GX1 - G_GX0) * G_I / (G_NPT - 1);
+    G_X2 = G_GX0 + (G_GX1 - G_GX0) * (G_I + 1) / (G_NPT - 1);
+    G_XA = floor(gsx(G_X)); G_XB = floor(gsx(G_X2));
+    G_J = G_XA;
+    loop(max(0, G_XB - G_XA),
+      G_Y = GCV[200 + G_I] + (GCV[201 + G_I] - GCV[200 + G_I]) * (G_J - G_XA) / max(1, G_XB - G_XA);
+      gfx_gradrect(G_J, gsy(G_Y), 1, max(0, gsy(G_GY1) - gsy(G_Y)), G_ACR, G_ACG, G_ACB, 0.32, 0, 0, 0, 0, 0, 0, 0, -0.3 / max(1, gsy(G_GY1) - gsy(G_Y)));
+      G_J += 1;
+    );
+    gfx_set(G_ACR, G_ACG, G_ACB, 1);
+    gbar(gsx(G_X), gsy(GCV[200 + G_I]), gsx(G_X2), gsy(GCV[201 + G_I]), max(1.5, 2 * G_SC));
+    G_I += 1;
+  );
+  G_I = 0;
+  loop(2,
+    G_F = G_I ? 500 * 44 ^ p5 : 25 * 40 ^ p3;
+    G_X = G_GX0 + (G_GX1 - G_GX0) * gclamp(log10(G_F / 20) / 3, 0, 1);
+    G_Y = G_GY0 + 4;
+    loop(floor((G_GY1 - G_GY0) / 6), gfx_set(G_A2R, G_A2G, G_A2B, 0.7); gfx_rect(floor(gsx(G_X)), floor(gsy(G_Y)), max(1, floor(G_SC + 0.4)), ceil(3 * G_SC)); G_Y += 6);
+    G_I += 1;
+  );
+  G_RT = 0.1 * 200 ^ p2;
+  sprintf(#g_tx, "Time  %s", gval(2, p2));
+  gtext(G_GX1 - 8, G_GY0 + 10, #g_tx, 1, G_T1R, G_T1G, G_T1B, 1, 2);
+  G_LINES = nlines > 0 ? nlines : 2 * (1 + floor(63 * p8 + 0.5));
+  sprintf(#g_tx, "%d lines", G_LINES);
+  gtext(G_GX1 - 8, G_GY0 + 25, #g_tx, 5, G_T2R, G_T2G, G_T2B, 1, 2);
+  p16 >= 0.5 ? gtext(G_GX0 + 10, G_GY0 + 10, "HOLD: infinite decay", 1, G_ACR, G_ACG, G_ACB, 1, 0);
+
+  G_EX0 = gwx(766); G_EX1 = gwx(1022); G_EY0 = 96; G_EY1 = 214;
+  G_XX = floor(gsx(G_EX0)); G_YY = floor(gsy(G_EY0)); G_WW = ceil((G_EX1 - G_EX0) * G_SC); G_HH = ceil((G_EY1 - G_EY0) * G_SC);
+  gfrr(G_XX - 2, G_YY - 2, G_XX + G_WW + 2, G_YY + G_HH + 2, floor(5 * G_SC), G_BXR, G_BXG, G_BXB, 0.9);
+  G_D = 1;
+  loop(3,
+    G_X = G_EX0 + (G_EX1 - G_EX0) * G_D / 3;
+    G_D < 3 ? ( gfx_set(G_PER, G_PEG, G_PEB, 0.35); gfx_rect(floor(gsx(G_X)), floor(gsy(G_EY0)), max(1, floor(G_SC + 0.4)), ceil((G_EY1 - G_EY0) * G_SC)); );
+    G_D += 1;
+  );
+  gtext(G_EX0 + (G_EX1 - G_EX0) * log10(5) / 3, G_EY1 + 11, "100", 5, G_T3R, G_T3G, G_T3B, 1, 1);
+  gtext(G_EX0 + (G_EX1 - G_EX0) * log10(50) / 3, G_EY1 + 11, "1k", 5, G_T3R, G_T3G, G_T3B, 1, 1);
+  gtext(G_EX0 + (G_EX1 - G_EX0) * log10(500) / 3, G_EY1 + 11, "10k", 5, G_T3R, G_T3G, G_T3B, 1, 1);
+  G_I = 0;
+  loop(4,
+    G_DB = 12 - 12 * G_I;
+    G_Y = G_EY0 + (G_EY1 - G_EY0) * (12 - G_DB) / 48;
+    gfx_set(G_PER, G_PEG, G_PEB, G_DB === 0 ? 0.55 : 0.22);
+    gfx_rect(floor(gsx(G_EX0)), floor(gsy(G_Y)), ceil((G_EX1 - G_EX0) * G_SC), max(1, floor(G_SC + 0.4)));
+    gtext(G_EX0 - 6, G_Y, sprintf(#g_tx, "%+d", G_DB), 5, G_T3R, G_T3G, G_T3B, 1, 2);
+    G_I += 1;
+  );
+  G_NPT = 120;
+  G_Y0 = G_EY0 + (G_EY1 - G_EY0) * 12 / 48;
+  G_I = 0;
+  loop(G_NPT,
+    G_DB = gshelfdb(20 * 1000 ^ (G_I / (G_NPT - 1)), G_FS);
+    GCV[400 + G_I] = gclamp(G_EY0 + (G_EY1 - G_EY0) * (12 - G_DB) / 48, G_EY0, G_EY1);
+    G_I += 1;
+  );
+  G_I = 0;
+  loop(G_NPT - 1,
+    G_X = G_EX0 + (G_EX1 - G_EX0) * G_I / (G_NPT - 1);
+    G_X2 = G_EX0 + (G_EX1 - G_EX0) * (G_I + 1) / (G_NPT - 1);
+    G_XA = floor(gsx(G_X)); G_XB = floor(gsx(G_X2));
+    G_J = G_XA;
+    loop(max(0, G_XB - G_XA),
+      G_Y = GCV[400 + G_I] + (GCV[401 + G_I] - GCV[400 + G_I]) * (G_J - G_XA) / max(1, G_XB - G_XA);
+      G_Y < G_Y0 ? (
+        gfx_set(G_A2R, G_A2G, G_A2B, 0.22); gfx_rect(G_J, floor(gsy(G_Y)), 1, max(1, floor(gsy(G_Y0)) - floor(gsy(G_Y))));
+      ) : (
+        gfx_set(G_A2R, G_A2G, G_A2B, 0.22); gfx_rect(G_J, floor(gsy(G_Y0)), 1, max(1, floor(gsy(G_Y)) - floor(gsy(G_Y0))));
+      );
+      G_J += 1;
+    );
+    gfx_set(G_A2R, G_A2G, G_A2B, 1);
+    gbar(gsx(G_X), gsy(GCV[400 + G_I]), gsx(G_X2), gsy(GCV[401 + G_I]), max(1.5, 2 * G_SC));
+    G_I += 1;
+  );
+
+  gfx_dest = G_DST;
+);
+gfx_x = 0; gfx_y = 0; gfx_a = 1; gfx_mode = 0;
+gfx_blit(23, 1, 0);
+
+G_TID = G_HK >= 0 ? G_HK : G_HL >= 0 ? 30 : G_HC >= 0 ? 31 : G_HTH ? 32 : G_HLK ? 33 : -1;
+(G_TID !== G_TLAST || G_MD || G_DRAG > 0 || G_WHEEL !== 0) ? ( G_TLAST = G_TID; G_TT0 = G_NOW; );
+(G_TID >= 0 && !G_MD && G_DRAG === 0 && G_NOW - G_TT0 >= 0.6) ? (
+  gtip(G_TID);
+  gfx_setfont(4);
+  gfx_measurestr(#g_tip, G_TW, G_TH2);
+  G_TPW = G_TW + floor(16 * G_SC); G_TPH = G_TH2 + floor(10 * G_SC);
+  G_TPX = mouse_x + floor(14 * G_SC); G_TPY = mouse_y + floor(20 * G_SC);
+  G_TPX + G_TPW > gfx_w - 2 ? G_TPX = max(2, gfx_w - 2 - G_TPW);
+  G_TPY + G_TPH > gfx_h - 2 ? G_TPY = max(2, mouse_y - floor(8 * G_SC) - G_TPH);
+  gfrr(G_TPX + 2, G_TPY + 3, G_TPX + G_TPW + 2, G_TPY + G_TPH + 3, floor(5 * G_SC), 0, 0, 0, 0.35);
+  gfrr(G_TPX, G_TPY, G_TPX + G_TPW, G_TPY + G_TPH, floor(5 * G_SC), G_BG1R, G_BG1G, G_BG1B, 0.97);
+  gbord(G_TPX, G_TPY, G_TPX + G_TPW, G_TPY + G_TPH, floor(5 * G_SC), max(1, floor(G_SC + 0.5)), G_PER, G_PEG, G_PEB, 0.6);
+  gfx_set(G_T1R, G_T1G, G_T1B, 1);
+  gfx_x = G_TPX + floor(8 * G_SC); gfx_y = G_TPY + floor(5 * G_SC);
+  gfx_drawstr(#g_tip);
+);
+G_LMD = G_MD;
